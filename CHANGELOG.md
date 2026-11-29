@@ -3,7 +3,7 @@
 Notable changes to `@wiro-ai/wiro-mcp`. Releases before 2.0.0 are described on the
 [GitHub Releases](https://github.com/wiroai/Wiro-MCP/releases) page.
 
-## 2.3.0 (unreleased)
+## 2.3.0 (2026-11-28)
 
 The exact price of each setting, for programs that ask for it. `get_model_schema` gives a model's price rows in the
 result's `_meta`, under `ai.wiro/priceList`, when the call asks for them with `_meta: { "ai.wiro/priceList": true }`
