@@ -3,7 +3,7 @@
 Notable changes to `@wiro-ai/wiro-mcp`. Releases before 2.0.0 are described on the
 [GitHub Releases](https://github.com/wiroai/Wiro-MCP/releases) page.
 
-## 2.2.0 (unreleased)
+## 2.2.0 (2026-11-28)
 
 How many files a file field takes. `get_model_schema` now gives each file field's limit: `maxFiles` in its
 structured output and "At most 3 files. More is refused." in its text. When a choice in another field lets a run take
