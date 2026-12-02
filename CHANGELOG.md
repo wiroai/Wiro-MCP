@@ -3,6 +3,18 @@
 Notable changes to `@wiro-ai/wiro-mcp`. Releases before 2.0.0 are described on the
 [GitHub Releases](https://github.com/wiroai/Wiro-MCP/releases) page.
 
+## 2.3.1 (2026-12-02)
+
+A dependency update; the tools, their descriptions and their results are the same as in 2.3.0.
+
+### Security
+
+- cross-spawn 7.1.2, where the lock file had 7.0.6: the fix for
+  [GHSA-ghv9-86vm-4v8m](https://github.com/advisories/GHSA-ghv9-86vm-4v8m), command injection when a batch file is
+  spawned on Windows. It comes with `@modelcontextprotocol/sdk`; this package's own code starts no process. The Docker
+  image `wiroai/wiro-mcp:2.3.1` is built with it, and an npm or npx install of 2.3.1 resolves cross-spawn 7.1.2 or a
+  later 7.x.
+
 ## 2.3.0 (2026-11-28)
 
 The exact price of each setting, for programs that ask for it. `get_model_schema` gives a model's price rows in the
