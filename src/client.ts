@@ -122,19 +122,36 @@ function pageText(html: string): string {
 }
 
 /**
- * An answer body as an error message shows it. JSON and plain text stay as
- * they are. Text that starts like JSON but does not parse becomes one fixed
- * line, so no part of a row reaches a message. A web page, such as the error
- * page of a proxy between the client and the API, becomes one short line: its
- * title, or else its text. `responseBody` keeps the full answer.
+ * The messages of a Wiro error answer, `{ "errors": [{ "message": ... }] }`,
+ * joined with a space; undefined for any other JSON.
+ */
+function errorMessagesOf(parsed: unknown): string | undefined {
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return undefined;
+  const errors = (parsed as { errors?: unknown }).errors;
+  if (!Array.isArray(errors)) return undefined;
+  const messages = errors.flatMap(entry => {
+    const message = typeof entry === 'object' && entry !== null ? (entry as { message?: unknown }).message : undefined;
+    return typeof message === 'string' && message.trim() ? [message.trim()] : [];
+  });
+  return messages.length > 0 ? [...new Set(messages)].join(' ') : undefined;
+}
+
+/**
+ * An answer body as an error message shows it. A Wiro error answer shows the
+ * messages of its errors; other JSON and plain text stay as they are. Text
+ * that starts like JSON but does not parse becomes one fixed line, so no part
+ * of a row reaches a message. A web page, such as the error page of a proxy
+ * between the client and the API, becomes one short line: its title, or else
+ * its text. `responseBody` keeps the full answer.
  */
 function bodyForMessage(body: string, status?: number): string {
+  let parsed: unknown;
   try {
-    JSON.parse(body);
-    return body;
+    parsed = JSON.parse(body);
   } catch {
-    // Not JSON.
+    parsed = undefined;
   }
+  if (parsed !== undefined) return errorMessagesOf(parsed) ?? body;
   if (/^\s*[{[]/.test(body)) return 'the answer could not be read';
   if (!PAGE_MARKUP.test(body)) return body;
   const title = pageText(/<title[^>]*>([\s\S]*?)<\/title\s*>/i.exec(body)?.[1] ?? '');

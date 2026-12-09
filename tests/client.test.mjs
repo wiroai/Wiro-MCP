@@ -632,7 +632,8 @@ test('other 401s keep the API message', { concurrency: false }, async () => {
     };
     await assert.rejects(new WiroClient('api-key').listTasks(), error => {
       assert.equal(error.hint, undefined);
-      assert.equal(error.message, `Wiro API error 401: ${JSON.stringify(body)}`);
+      assert.equal(error.message, 'Wiro API error 401: Project authorization is not founded.');
+      assert.equal(error.responseBody, JSON.stringify(body));
       return true;
     });
 
@@ -642,7 +643,8 @@ test('other 401s keep the API message', { concurrency: false }, async () => {
     };
     await assert.rejects(new WiroClient('api-key', 'wrong-secret').listTasks(), error => {
       assert.equal(error.hint, undefined);
-      assert.equal(error.message, `Wiro API error 401: ${JSON.stringify(body)}`);
+      assert.equal(error.message, 'Wiro API error 401: Project authorization is not valid.');
+      assert.equal(error.responseBody, JSON.stringify(body));
       return true;
     });
   } finally {
@@ -667,10 +669,16 @@ test('a web page answer is one short line in the error message and stays whole i
   assert.equal(new WiroApiError(503, '<html><title>503</title></html>').message, 'Wiro API error 503: 503');
   assert.equal(new WiroApiError(500, '<html><body></body></html>').message, 'Wiro API error 500: the answer was a web page with no text');
 
-  // JSON, plain text and hints are shown as before.
+  // A Wiro error answer shows its messages, joined with a space; other JSON, plain text and hints are shown as before.
   const json = JSON.stringify({ result: false, errors: [{ code: 0, message: 'Some refusal.' }] });
-  assert.equal(new WiroApiError(401, json).message, `Wiro API error 401: ${json}`);
+  assert.equal(new WiroApiError(401, json).message, 'Wiro API error 401: Some refusal.');
+  assert.equal(new WiroApiError(401, json).responseBody, json);
   assert.equal(errorText(new WiroApiError(401, json)), 'Wiro API error 401: Some refusal.');
+  const two = JSON.stringify({ result: false, errors: [{ code: 1, message: ' First. ' }, { code: 2 }, { message: 'Second.' }, { message: 'First.' }] });
+  assert.equal(new WiroApiError(400, two).message, 'Wiro API error 400: First. Second.');
+  for (const other of ['{"result":false}', '{"result":false,"errors":[]}', '{"errors":[{"code":3}]}', '["a"]', '"text"']) {
+    assert.equal(new WiroApiError(500, other).message, `Wiro API error 500: ${other}`);
+  }
   assert.equal(new WiroApiError(502, 'Bad gateway').message, 'Wiro API error 502: Bad gateway');
   assert.equal(new WiroApiError(500, 'a < b and c > d').message, 'Wiro API error 500: a < b and c > d');
   assert.equal(new WiroApiError(401, '{"result":false}', 'A hint.').message, 'Wiro API error 401: A hint.');

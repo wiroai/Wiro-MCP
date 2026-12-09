@@ -1,4 +1,5 @@
 import { WiroApiError } from '../client.js';
+import { keyAccessRefusal } from './key-access.js';
 
 // Wiro reports each outcome in the response body (`result` and `errors`), so
 // every endpoint body is checked here.
@@ -239,6 +240,9 @@ function bodyErrorMessage(responseBody: string): string | undefined {
 }
 
 export function errorText(error: unknown): string {
+  // A call the project's Key Access refuses: Wiro's sentence says why, and nothing more needs saying.
+  const refusal = keyAccessRefusal(error);
+  if (refusal) return refusal.sentence;
   if (error instanceof WiroApiError && error.status === 413) {
     return 'The request was too large for the Wiro API (HTTP 413). A file is probably over the size limit.';
   }
