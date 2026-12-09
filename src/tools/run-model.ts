@@ -25,6 +25,7 @@ import {
   formatTaskSubmitted,
   taskStatusText,
 } from '../utils/format.js';
+import { keyAccessRefusal } from '../utils/key-access.js';
 import { MAX_WAIT_SECONDS, type ToolCallContext } from '../utils/poll.js';
 import {
   runKey,
@@ -223,7 +224,9 @@ function withReuseNote(result: ToolResult, ageMs: number): ToolResult {
 type Followed =
   | { kind: 'done'; task: Task }
   | { kind: 'missing' }
-  | { kind: 'waiting'; lastTask?: Task; reason?: string; timedOut: boolean };
+  | { kind: 'waiting'; lastTask?: Task; reason?: string; timedOut: boolean }
+  // The project's Key Access refused the status read: the task runs, but this connection cannot follow it.
+  | { kind: 'unreadable'; lastTask?: Task; sentence: string };
 
 /** Polls the task until it ends or the deadline passes. */
 async function followTask(
@@ -261,6 +264,8 @@ async function followTask(
     const lastDetail = error instanceof TaskWaitTimeoutError || error instanceof TaskPollingError
       ? error.lastDetail
       : undefined;
+    const refusal = keyAccessRefusal(error);
+    if (refusal) return { kind: 'unreadable', lastTask: lastDetail?.tasklist?.[0], sentence: refusal.sentence };
     const timedOut = error instanceof TaskWaitTimeoutError;
     return {
       kind: 'waiting',
@@ -292,6 +297,21 @@ function followedResult(
         text: formatTaskPending({ ...reference, timeoutSeconds: waitedSeconds, reason }),
       }],
       structuredContent: toPendingTaskResult({ ...reference, reason }),
+    };
+  }
+  if (followed.kind === 'unreadable') {
+    const structured = followed.lastTask
+      ? toStructuredTaskResult(followed.lastTask, reference)
+      : toPendingTaskResult({ ...reference, reason: followed.sentence });
+    structured.error = followed.sentence;
+    // No nextAction: waiting with this connection would be refused the same way.
+    delete structured.nextAction;
+    return {
+      content: [{
+        type: 'text',
+        text: formatTaskPending({ ...reference, status: followed.lastTask?.status, reason: followed.sentence, statusUnreadable: true }),
+      }],
+      structuredContent: structured,
     };
   }
   const { lastTask, reason } = followed;

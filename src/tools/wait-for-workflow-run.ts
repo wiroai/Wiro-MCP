@@ -70,6 +70,30 @@ export async function waitForWorkflowRun(
   return readWorkflowRun(client, workflowtoken, extra.signal);
 }
 
+/** A run that was started and could not be read since: it counts as running. */
+export function startedRun(workflowtoken: string): WorkflowRun {
+  return {
+    workflowtoken,
+    status: 'running',
+    canResume: false,
+    outputs: {},
+    steps: [],
+    counts: { failed: 0, aborted: 0, cancelled: 0, pending: 0, running: 0, completed: 0 },
+  };
+}
+
+/**
+ * A started run whose status the project's Key Access does not let this connection read. The run goes on and is
+ * charged, and a wait here would be refused the same way, so there is no nextAction. `again` says not to start it
+ * a second time.
+ */
+export function unreadableRunResult(workflowtoken: string, sentence: string, again: string) {
+  const run = startedRun(workflowtoken);
+  const text = `${formatWorkflowRun(run)}\n\n${sentence}\n\nThe run goes on and is charged as usual, but this `
+    + `connection cannot read its status, so do not wait for it here. ${again}`;
+  return { content: createMediaContent(text, []), structuredContent: { run } };
+}
+
 export function workflowRunResult(
   run: WorkflowRun,
   debug?: Record<string, unknown>,

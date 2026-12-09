@@ -331,6 +331,8 @@ export function formatTaskPending(params: {
   status?: string;
   timeoutSeconds?: number;
   reason?: string;
+  /** Set when this connection cannot read the task's status, so waiting for it here cannot work. */
+  statusUnreadable?: boolean;
 }): string {
   const lines = ['## Task Still Running', ''];
   if (params.taskid) lines.push(`**Task ID:** ${params.taskid}`);
@@ -345,7 +347,9 @@ export function formatTaskPending(params: {
   }
   lines.push('');
   lines.push('The task is still active and may still be billed when it completes.');
-  lines.push('Call `wait_for_task` with the same task token or task ID now. Do not call `run_model` again.');
+  lines.push(params.statusUnreadable
+    ? 'This connection cannot read its status, so do not wait for it here. Do not call `run_model` again.'
+    : 'Call `wait_for_task` with the same task token or task ID now. Do not call `run_model` again.');
   return lines.join('\n');
 }
 

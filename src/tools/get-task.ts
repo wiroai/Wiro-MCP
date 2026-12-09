@@ -15,6 +15,7 @@ import {
   TASK_NOT_FOUND,
   taskStatusText,
 } from '../utils/format.js';
+import { keyAccessRefusal } from '../utils/key-access.js';
 import {
   createTaskContent,
   toPendingTaskResult,
@@ -143,7 +144,7 @@ export function registerGetTask(server: McpServer, client: WiroClient): void {
 
         const message = error instanceof TaskPollingError && isTaskNotFound(error.lastDetail)
           ? TASK_NOT_FOUND
-          : (error instanceof Error ? error.message : String(error));
+          : keyAccessRefusal(error)?.sentence ?? (error instanceof Error ? error.message : String(error));
         return {
           content: [{ type: 'text' as const, text: `## Error\n\n${message}` }],
           isError: true,

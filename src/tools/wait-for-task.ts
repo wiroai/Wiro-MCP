@@ -15,6 +15,7 @@ import {
   TASK_NOT_FOUND,
   taskStatusText,
 } from '../utils/format.js';
+import { keyAccessRefusal } from '../utils/key-access.js';
 import { MAX_WAIT_SECONDS } from '../utils/poll.js';
 import {
   createTaskContent,
@@ -157,6 +158,14 @@ export function registerWaitForTask(server: McpServer, client: WiroClient): void
         const identifier = tasktoken
           ? `**Task Token:** ${tasktoken}`
           : `**Task ID:** ${taskid}`;
+        // The project's Key Access refused the status read: a retry gets the same answer, so none is offered.
+        const refusal = keyAccessRefusal(error);
+        if (refusal) {
+          return {
+            content: [{ type: 'text' as const, text: `## Task Status Error\n\n${identifier}\n\n${refusal.sentence}` }],
+            isError: true,
+          };
+        }
         return {
           content: [{
             type: 'text' as const,

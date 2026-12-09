@@ -27,12 +27,47 @@ you update. Every install that runs `npx @wiro-ai/wiro-mcp@latest` takes the rel
   in an array or a Set, or no `toolsets`, sees no change, except that `toolsets: null` now loads every prompt as well
   as every tool (it loaded no prompt).
 
+### Added
+
+- Key Access, the setting on a project's page that gives the project's API key Full, Run or Read Access. Where Wiro
+  names the level, `get_account` and `get_controls` show it in a `**Key Access:**` line that says what the key can do,
+  and in a new optional `keyAccess` field (`full`, `run` or `read`). A Wiro API that does not name the level gets the
+  same answers as before.
+
 ### Changed
 
 - The Docker client configs in the README pass `-e WIRO_TOOLSETS`, and the text says to add it. Without it, a
   `WIRO_TOOLSETS` set in a client's `env` never reached the container, and every group loaded.
 - The README says that the conversation tools, which come with `workflows` as well as `agents`, also reach your
   deployed agents.
+- An error answer from the Wiro API shows the messages of its `errors`, joined with a space, where it showed the
+  whole JSON body: `Wiro API error 403: This project's API key has Read access: ...` instead of
+  `Wiro API error 403: {"result":false,"errors":[...]}`. `WiroApiError.responseBody` keeps the whole body, and other
+  JSON and plain text show as before.
+- `get_account` and `get_controls` list a loose top-level output object, as `get_model_schema` does since 2.2.0, so a
+  client that listed this version takes a key a later version adds. A client that listed the tools under an earlier
+  version refuses the new `keyAccess` until it lists them again (in Claude Code, `/mcp` and reconnect). `keyAccess`
+  comes only once Wiro names the level.
+
+### Fixed
+
+- A Run or Read Access key no longer gets "Workspace: unknown" from `get_account`: when the wallet's answer names the
+  workspace, the team, the organization and the role come from it, and no team list is read. `deploy_agent` and
+  `bind_agent_project` find the paying wallet's workspace the same way.
+- A Read Access key, which can't read spend limits or Model Access rules, gets plain answers instead of errors.
+  `get_account` says in one line that the key can't see spend limits, and `get_controls` gives the workspace, the
+  Key Access and the dashboard links where it failed. A Run or Read Access key, which can't read the wallet's
+  transactions, gets one line saying so from `get_account`. `check_model_access` refuses a Read Access key in one
+  sentence.
+- `get_account`, `get_controls`, `manage_spend_limit`, `manage_model_access` and `check_model_access` no longer tell a
+  Run or Read Access key that only a team admin or the account owner can change spend limits and Model Access rules.
+  They say that the key's Key Access keeps it from changing them, and that only someone signed in to wiro.ai can
+  change the project's Key Access. In a team, `get_controls` names the team for a Run Access key, which can't read the
+  teams, and says in one line that it can't list the members.
+- A call that the project's Key Access refuses (HTTP 403) reads as Wiro's sentence, once, with no advice to try again.
+  `wait_for_task` stops on it. `run_model`, `run_workflow` and `resume_workflow_run` give back the task or the run
+  without asking to wait for it, as the wait would be refused too, and an agent message that Wiro queued says so,
+  with no `nextAction` to keep waiting.
 
 ## 2.3.1 (2026-12-02)
 
