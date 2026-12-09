@@ -86,7 +86,7 @@ export type ToolHandler = (...args: never[]) => unknown;
 export type ToolWrapper = (tool: ToolInfo, handler: ToolHandler) => ToolHandler;
 
 export interface RegisterToolsOptions {
-  /** Which groups of tools to register. Defaults to all of them. */
+  /** Which groups of tools to register. Defaults to all of them; a name that is not in TOOLSETS throws. */
   toolsets?: readonly Toolset[];
   /** Wraps every tool's handler before it is registered. */
   wrapTool?: ToolWrapper;
@@ -108,12 +108,34 @@ function withToolWrapper(server: McpServer, wrap: ToolWrapper): McpServer {
   });
 }
 
-/** Parses a comma-separated list such as "models,workflows"; unknown names are ignored. */
+function isToolset(name: string): name is Toolset {
+  return (TOOLSETS as readonly string[]).includes(name);
+}
+
+/** The refusal for a list that names groups this package does not have. */
+function unknownToolsetsMessage(source: string, unknown: readonly string[]): string {
+  const names = [...new Set(unknown)];
+  const what = names.length === 1 ? 'an unknown tool group' : 'unknown tool groups';
+  return `${source} has ${what}: ${names.map(name => JSON.stringify(name)).join(', ')}. Valid tool groups: ${TOOLSETS.join(', ')}.`;
+}
+
+/**
+ * Parses a comma-separated list such as "models,workflows", ignoring case and the
+ * spaces around each name. Unset or blank returns undefined, which loads every group.
+ * Any other value must name only known groups: an unknown name, even next to valid
+ * ones, or a value that names no group (",") throws, so a typo never loads more
+ * tools than the list asked for.
+ */
 export function parseToolsets(value: string | undefined): Toolset[] | undefined {
-  if (!value || !value.trim()) return undefined;
-  const requested = value.split(',').map(name => name.trim().toLowerCase());
-  const toolsets = TOOLSETS.filter(toolset => requested.includes(toolset));
-  return toolsets.length > 0 ? toolsets : undefined;
+  if (value === undefined || !value.trim()) return undefined;
+  const requested = value.split(',').map(name => name.trim()).filter(name => name !== '');
+  if (requested.length === 0) {
+    throw new Error(`WIRO_TOOLSETS names no tool group: ${JSON.stringify(value)}. Valid tool groups: ${TOOLSETS.join(', ')}.`);
+  }
+  const unknown = requested.filter(name => !isToolset(name.toLowerCase()));
+  if (unknown.length > 0) throw new Error(unknownToolsetsMessage('WIRO_TOOLSETS', unknown));
+  const names = new Set(requested.map(name => name.toLowerCase()));
+  return TOOLSETS.filter(toolset => names.has(toolset));
 }
 
 export function registerTools(
@@ -121,6 +143,11 @@ export function registerTools(
   client: WiroClient,
   options: RegisterToolsOptions = {},
 ): void {
+  // A name this package does not have is refused rather than skipped, as parseToolsets refuses it,
+  // before anything touches the server.
+  const requested: readonly string[] = options.toolsets ?? [];
+  const unknown = requested.filter(name => !isToolset(name));
+  if (unknown.length > 0) throw new Error(unknownToolsetsMessage('options.toolsets', unknown));
   // Claude and other 2020-12-only MCP clients reject the SDK's draft-07 $schema.
   // A stand-in without a transport is left as it is.
   advertiseJsonSchema2020_12(mcpServer);

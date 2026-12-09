@@ -41,7 +41,7 @@
         },
         {
           "name": "WIRO_TOOLSETS",
-          "description": "Tool groups to load, comma-separated: models, workflows, agents, controls. Leave it out to load all of them.",
+          "description": "Tool groups to load, comma-separated: models, workflows, agents, controls. Leave it out to load all of them. An unknown name stops the server from starting.",
           "isRequired": false,
           "isSecret": false,
           "format": "string"
