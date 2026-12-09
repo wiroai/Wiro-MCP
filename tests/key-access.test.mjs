@@ -32,7 +32,7 @@ const refusalBody = message => JSON.stringify({ result: false, errors: [{ code: 
 const refusedWith = message => () => { throw new WiroApiError(403, refusalBody(message)); };
 
 const RUN_LINE = '**Key Access:** Run Access: this project\'s API key can find and run models and workflows and track its tasks. It can\'t use agents or Studio, edit workflows, read transactions or change settings.';
-const READ_LINE = '**Key Access:** Read Access: this project\'s API key can find models, read prices and read its own tasks and balance. It can\'t run or change anything.';
+const READ_LINE = '**Key Access:** Read Access: this project\'s API key can find models, read prices and saved workflows, and read its own tasks and balance. It can\'t run or change anything.';
 const CHANGER = 'Only someone signed in to wiro.ai can change the project\'s Key Access.';
 
 const CATEGORIES = [

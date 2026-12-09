@@ -33,6 +33,8 @@ you update. Every install that runs `npx @wiro-ai/wiro-mcp@latest` takes the rel
   names the level, `get_account` and `get_controls` show it in a `**Key Access:**` line that says what the key can do,
   and, for a Run or Read Access key, in a new optional `keyAccess` field (`run` or `read`). A Full Access key, and a
   Wiro API that does not name the level, get the same structured answers as before.
+- A Read Access key lists and reads saved workflows: `list_workflows` and `get_workflow` answer it as they answer a Run
+  Access key, and its `**Key Access:**` line says so. Running, resuming, following and editing workflows stay refused.
 
 ### Changed
 

@@ -3,8 +3,9 @@ import { TaskPollingError, WiroApiError } from '../client.js';
 // Key Access: what a project's API key may call, set on the project's page by
 // a person signed in to wiro.ai; no API key can change it. A Full Access key,
 // like a signed-in session, is not limited by it. A Run Access key can find
-// and run models and workflows and track its tasks. A Read Access key can only
-// find models, read prices and read its own tasks and balance. Wiro refuses
+// and run models and workflows and track its tasks. A Read Access key can find
+// models, read prices and saved workflows, and read its own tasks and balance; it
+// runs nothing. Wiro refuses
 // any other call of a Run or Read Access key with HTTP 403 and a sentence that
 // names the level. This module tells such a refusal apart and holds the
 // sentences the tools share.
@@ -33,8 +34,8 @@ const SCOPES: Record<KeyAccess, string> = {
   full: 'this project\'s API key can do everything an API key can.',
   run: 'this project\'s API key can find and run models and workflows and track its tasks. It can\'t use agents or '
     + 'Studio, edit workflows, read transactions or change settings.',
-  read: 'this project\'s API key can find models, read prices and read its own tasks and balance. It can\'t run or '
-    + 'change anything.',
+  read: 'this project\'s API key can find models, read prices and saved workflows, and read its own tasks and balance. '
+    + 'It can\'t run or change anything.',
 };
 
 /** Full Access, Run Access or Read Access. */
