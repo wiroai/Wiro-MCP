@@ -4,6 +4,7 @@ import { WiroClient } from './client.js';
 import { SERVER_INSTRUCTIONS } from './instructions.js';
 import { registerPrompts } from './prompts.js';
 import { registerTools, type RegisterToolsOptions } from './tools/index.js';
+import { checkToolsetsOption } from './tools/toolsets.js';
 
 export { WiroClient } from './client.js';
 export { SERVER_INSTRUCTIONS } from './instructions.js';
@@ -43,6 +44,8 @@ export function createMcpServer(
   client: WiroClient,
   options: CreateMcpServerOptions = {},
 ): McpServer {
+  // Read once: the tools and the prompts load from the same checked list.
+  const toolsets = checkToolsetsOption(options.toolsets);
   const server = new McpServer(
     {
       name: 'wiro-mcp-server',
@@ -55,8 +58,8 @@ export function createMcpServer(
   );
 
   // registerTools also makes the server list its tools as JSON Schema 2020-12.
-  registerTools(server, client, { toolsets: options.toolsets, wrapTool: options.wrapTool });
-  registerPrompts(server, options.toolsets);
+  registerTools(server, client, { toolsets, wrapTool: options.wrapTool });
+  registerPrompts(server, toolsets);
 
   return server;
 }

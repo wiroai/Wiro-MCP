@@ -2,6 +2,7 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { ToolAnnotations } from '@modelcontextprotocol/sdk/types.js';
 import type { WiroClient } from '../client.js';
 import { advertiseJsonSchema2020_12 } from '../utils/json-schema-dialect.js';
+import { checkToolsetsOption, TOOLSETS, type Toolset } from './toolsets.js';
 import { registerSearchModels } from './search-models.js';
 import { registerGetModelSchema } from './get-model-schema.js';
 import { registerRunModel } from './run-model.js';
@@ -65,8 +66,8 @@ import { registerManageModelAccess } from './manage-model-access.js';
 // The `_meta` key a program sends to get the price rows from get_model_schema, and finds them under.
 export { PRICE_LIST_META_KEY } from './get-model-schema.js';
 
-export const TOOLSETS = ['models', 'workflows', 'agents', 'controls'] as const;
-export type Toolset = typeof TOOLSETS[number];
+export { TOOLSETS, parseToolsets } from './toolsets.js';
+export type { Toolset } from './toolsets.js';
 
 /** What a tool wrapper is told about the tool it wraps. */
 export interface ToolInfo {
@@ -108,51 +109,19 @@ function withToolWrapper(server: McpServer, wrap: ToolWrapper): McpServer {
   });
 }
 
-function isToolset(name: string): name is Toolset {
-  return (TOOLSETS as readonly string[]).includes(name);
-}
-
-/** The refusal for a list that names groups this package does not have. */
-function unknownToolsetsMessage(source: string, unknown: readonly string[]): string {
-  const names = [...new Set(unknown)];
-  const what = names.length === 1 ? 'an unknown tool group' : 'unknown tool groups';
-  return `${source} has ${what}: ${names.map(name => JSON.stringify(name)).join(', ')}. Valid tool groups: ${TOOLSETS.join(', ')}.`;
-}
-
-/**
- * Parses a comma-separated list such as "models,workflows", ignoring case and the
- * spaces around each name. Unset or blank returns undefined, which loads every group.
- * Any other value must name only known groups: an unknown name, even next to valid
- * ones, or a value that names no group (",") throws, so a typo never loads more
- * tools than the list asked for.
- */
-export function parseToolsets(value: string | undefined): Toolset[] | undefined {
-  if (value === undefined || !value.trim()) return undefined;
-  const requested = value.split(',').map(name => name.trim()).filter(name => name !== '');
-  if (requested.length === 0) {
-    throw new Error(`WIRO_TOOLSETS names no tool group: ${JSON.stringify(value)}. Valid tool groups: ${TOOLSETS.join(', ')}.`);
-  }
-  const unknown = requested.filter(name => !isToolset(name.toLowerCase()));
-  if (unknown.length > 0) throw new Error(unknownToolsetsMessage('WIRO_TOOLSETS', unknown));
-  const names = new Set(requested.map(name => name.toLowerCase()));
-  return TOOLSETS.filter(toolset => names.has(toolset));
-}
-
 export function registerTools(
   mcpServer: McpServer,
   client: WiroClient,
   options: RegisterToolsOptions = {},
 ): void {
-  // A name this package does not have is refused rather than skipped, as parseToolsets refuses it,
-  // before anything touches the server.
-  const requested: readonly string[] = options.toolsets ?? [];
-  const unknown = requested.filter(name => !isToolset(name));
-  if (unknown.length > 0) throw new Error(unknownToolsetsMessage('options.toolsets', unknown));
+  // Read once and checked before anything touches the server: a name this package does not
+  // have is refused rather than skipped, and the list that was checked is the list that loads.
+  const toolsets = checkToolsetsOption(options.toolsets);
   // Claude and other 2020-12-only MCP clients reject the SDK's draft-07 $schema.
   // A stand-in without a transport is left as it is.
   advertiseJsonSchema2020_12(mcpServer);
   const server = options.wrapTool ? withToolWrapper(mcpServer, options.wrapTool) : mcpServer;
-  const enabled = new Set<Toolset>(options.toolsets ?? TOOLSETS);
+  const enabled = new Set<Toolset>(toolsets ?? TOOLSETS);
   // Tools that explain a spend-limit (93) or Model Access (92) refusal name the controls tools only when they are here.
   const notes = { controls: enabled.has('controls') };
 

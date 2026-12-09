@@ -74,6 +74,37 @@ test('parseToolsets: an unknown name throws, even next to valid ones, and the er
   });
 });
 
+test('parseToolsets: null counts as unset, and a value that is not text throws', () => {
+  assert.equal(parseToolsets(null), undefined);
+  assert.throws(() => parseToolsets(5), { message: `WIRO_TOOLSETS must be text, such as "models,workflows"; got (number). ${VALID}` });
+});
+
+test('parseToolsets: tabs and no-break spaces around a name are trimmed like spaces', () => {
+  assert.deepEqual(parseToolsets('\tmodels\u00a0,\ncontrols'), ['models', 'controls']);
+});
+
+test('parseToolsets: an invisible character in a name is spelled out, so the name does not read as a valid one', () => {
+  assert.throws(() => parseToolsets('models\u200b'), { message: `WIRO_TOOLSETS has an unknown tool group: "models\\u200b". ${VALID}` });
+  assert.throws(() => parseToolsets('mod\u00a0els,\u202emodels'), {
+    message: `WIRO_TOOLSETS has unknown tool groups: "mod\\u00a0els", "\\u202emodels". ${VALID}`,
+  });
+  assert.throws(() => parseToolsets('models\ufe0f'), { message: `WIRO_TOOLSETS has an unknown tool group: "models\\ufe0f". ${VALID}` });
+  assert.throws(() => parseToolsets('models\u{e0001}'), { message: `WIRO_TOOLSETS has an unknown tool group: "models\\u{e0001}". ${VALID}` });
+  assert.throws(() => parseToolsets('mödels'), { message: `WIRO_TOOLSETS has an unknown tool group: "mödels". ${VALID}` });
+});
+
+test('parseToolsets: a long list or a long name gives a short message', () => {
+  const junk = Array.from({ length: 1300 }, (_, i) => `junk${i}`).join(',');
+  const listed = Array.from({ length: 10 }, (_, i) => `"junk${i}"`).join(', ');
+  assert.throws(() => parseToolsets(junk), { message: `WIRO_TOOLSETS has unknown tool groups: ${listed} and 1290 more. ${VALID}` });
+  assert.throws(() => parseToolsets('y'.repeat(100)), {
+    message: `WIRO_TOOLSETS has an unknown tool group: "${'y'.repeat(40)}" (first 40 of 100 characters). ${VALID}`,
+  });
+  assert.throws(() => parseToolsets(`,,,${' '.repeat(100)},`), {
+    message: `WIRO_TOOLSETS names no tool group: ",,,${' '.repeat(37)}" (first 40 of 104 characters). ${VALID}`,
+  });
+});
+
 test('parseToolsets: a value that names no group throws', () => {
   assert.throws(() => parseToolsets(','), { message: `WIRO_TOOLSETS names no tool group: ",". ${VALID}` });
   assert.throws(() => parseToolsets(' , , '), { message: `WIRO_TOOLSETS names no tool group: " , , ". ${VALID}` });
@@ -86,6 +117,60 @@ test('createMcpServer and registerTools refuse a toolsets name that is not in TO
   assert.throws(() => registerTools(server, fakeClient(), { toolsets: ['readonly'] }), { message });
   assert.throws(() => registerTools(server, fakeClient(), { toolsets: ['Models', 'model'] }), {
     message: `options.toolsets has unknown tool groups: "Models", "model". ${VALID}`,
+  });
+});
+
+async function promptNames(server) {
+  const client = new Client({ name: 'test-client', version: '1.0.0' });
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  await server.connect(serverTransport);
+  await client.connect(clientTransport);
+  try {
+    return (await client.listPrompts()).prompts.map(prompt => prompt.name).sort();
+  } finally {
+    await client.close();
+    await server.close();
+  }
+}
+
+test('createMcpServer takes any list of known names, a Set included, and refuses what is not a list', async () => {
+  assert.deepEqual(await toolNames(createMcpServer(fakeClient(), { toolsets: new Set(['models']) })),
+    await toolNames(createMcpServer(fakeClient(), { toolsets: ['models'] })));
+  assert.throws(() => createMcpServer(fakeClient(), { toolsets: ['controls', 'admin'].values() }), {
+    message: `options.toolsets has an unknown tool group: "admin". ${VALID}`,
+  });
+  assert.throws(() => createMcpServer(fakeClient(), { toolsets: 'models' }), {
+    message: `options.toolsets must be a list of tool group names, such as ["models", "workflows"]; got "models". ${VALID}`,
+  });
+  assert.throws(() => createMcpServer(fakeClient(), { toolsets: true }), {
+    message: `options.toolsets must be a list of tool group names, such as ["models", "workflows"]; got (boolean). ${VALID}`,
+  });
+  assert.throws(() => createMcpServer(fakeClient(), { toolsets: [1, null, 'models', 1] }), {
+    message: `options.toolsets has unknown tool groups: (number), (null). ${VALID}`,
+  });
+});
+
+test('createMcpServer reads toolsets once, so the tools and the prompts load from the list it checked', async () => {
+  let reads = 0;
+  const options = { get toolsets() { reads += 1; return reads === 1 ? ['agents'] : ['models', 'admin']; } };
+  const server = createMcpServer(fakeClient(), options);
+  assert.equal(reads, 1);
+  const names = await toolNames(server);
+  assert.ok(names.includes('deploy_agent') && !names.includes('run_model'), names.join(', '));
+  assert.deepEqual(await promptNames(createMcpServer(fakeClient(), { toolsets: ['agents'] })), ['create_with_studio', 'deploy_agent', 'talk_to_my_agent']);
+});
+
+test('toolsets null loads every group, its prompts included', async () => {
+  const names = await toolNames(createMcpServer(fakeClient(), { toolsets: null }));
+  for (const name of [...ALWAYS, ...CONTROLS_TOOLS, 'run_model', 'run_workflow', 'deploy_agent']) assert.ok(names.includes(name), name);
+  assert.deepEqual(await promptNames(createMcpServer(fakeClient(), { toolsets: null })),
+    ['build_workflow', 'create_with_studio', 'deploy_agent', 'talk_to_my_agent']);
+});
+
+test('registerTools refuses an unknown name before it touches the server', () => {
+  const untouchable = new Proxy({}, { get(_, property) { throw new Error(`the server was touched: ${String(property)}`); } });
+  assert.throws(() => registerTools(untouchable, fakeClient(), { toolsets: ['readonly'] }), {
+    message: `options.toolsets has an unknown tool group: "readonly". ${VALID}`,
   });
 });
 
@@ -116,13 +201,43 @@ test('the command refuses to start when WIRO_TOOLSETS has an unknown name, and s
   }
   const none = runCommand({ WIRO_TOOLSETS: ',' });
   assert.equal(none.status, 1, none.stderr);
-  assert.match(none.stderr, /^Error: WIRO_TOOLSETS names no tool group: ","\. Valid tool groups: models, workflows, agents, controls\.\n/);
+  assert.equal(none.stdout, '');
+  assert.equal(
+    none.stderr,
+    `Error: WIRO_TOOLSETS names no tool group: ",". ${VALID}\n\n`
+      + 'The server did not start. Fix WIRO_TOOLSETS in your MCP server config, or leave it out to load every group.\n',
+  );
 });
 
-test('the command checks WIRO_TOOLSETS before it asks for an API key', () => {
+test('the command refuses a pasted junk value with a short message that arrives whole', () => {
+  // A 10,000-character value once gave a 10 KB message, and a pipe with an 8 KB buffer cut it before the
+  // last line. The message now shows at most 10 names, each cut to 40 characters.
+  const junk = Array.from({ length: 1300 }, (_, i) => `junk${i}`).join(',');
+  const listed = Array.from({ length: 10 }, (_, i) => `"junk${i}"`).join(', ');
+  const many = runCommand({ WIRO_TOOLSETS: junk });
+  assert.equal(many.status, 1);
+  assert.equal(
+    many.stderr,
+    `Error: WIRO_TOOLSETS has unknown tool groups: ${listed} and 1290 more. ${VALID}\n\n`
+      + 'The server did not start. Fix WIRO_TOOLSETS in your MCP server config, or leave it out to load every group.\n',
+  );
+  const long = runCommand({ WIRO_TOOLSETS: 'x'.repeat(10_000) });
+  assert.equal(long.status, 1);
+  assert.equal(
+    long.stderr,
+    `Error: WIRO_TOOLSETS has an unknown tool group: "${'x'.repeat(40)}" (first 40 of 10000 characters). ${VALID}\n\n`
+      + 'The server did not start. Fix WIRO_TOOLSETS in your MCP server config, or leave it out to load every group.\n',
+  );
+  for (const result of [many, long]) assert.ok(Buffer.byteLength(result.stderr) < 1024, String(Buffer.byteLength(result.stderr)));
+});
+
+test('the command checks WIRO_TOOLSETS before it asks for an API key, and still asks for one', () => {
   const result = runCommand({ WIRO_API_KEY: '', WIRO_TOOLSETS: 'model' });
   assert.equal(result.status, 1);
   assert.match(result.stderr, /^Error: WIRO_TOOLSETS has an unknown tool group: "model"\./);
+  const noKey = runCommand({ WIRO_API_KEY: '', WIRO_TOOLSETS: 'models' });
+  assert.equal(noKey.status, 1);
+  assert.match(noKey.stderr, /^Error: WIRO_API_KEY environment variable is required\.\n/);
 });
 
 async function commandToolNames(toolsets) {
