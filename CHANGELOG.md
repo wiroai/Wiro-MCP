@@ -67,7 +67,8 @@ you update. Every install that runs `npx @wiro-ai/wiro-mcp@latest` takes the rel
 - A call that the project's Key Access refuses (HTTP 403) reads as Wiro's sentence, once, with no advice to try again.
   `wait_for_task` stops on it. `run_model`, `run_workflow` and `resume_workflow_run` give back the task or the run
   without asking to wait for it, as the wait would be refused too, and an agent message that Wiro queued says so,
-  with no `nextAction` to keep waiting.
+  with no `nextAction` to keep waiting. `delete_agent_session` gives the sentence on its first call instead of asking
+  to confirm a deletion the key can't make.
 
 ## 2.3.1 (2026-12-02)
 

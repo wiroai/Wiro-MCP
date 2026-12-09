@@ -17,10 +17,14 @@ import {
   resolveAgentTarget,
   type AgentTarget,
 } from '../utils/agent-targets.js';
+import { keyAccessRefusal } from '../utils/key-access.js';
 import { quotedSpan } from '../utils/quoted-text.js';
 import { nextActionSchema, strictInput } from './schemas.js';
 
-/** The session's row in the key's session list, or null when the list cannot be read. A guid that reaches no agent stays an error. */
+/**
+ * The session's row in the key's session list, or null when the list cannot be read. A guid that reaches no agent
+ * stays an error, and so does a read the project's Key Access refuses: the key may not delete the session either.
+ */
 async function findSession(
   client: WiroClient,
   target: AgentTarget,
@@ -37,7 +41,7 @@ async function findSession(
     const row = rows.find(candidate => asString(candidate.sessionkey) === session);
     return row ? { listed: true, messageCount: toNumber(row.messagecount) } : { listed: false, messageCount: null };
   } catch (error) {
-    if (isAgentNotFound(error)) throw error;
+    if (isAgentNotFound(error) || keyAccessRefusal(error)) throw error;
     return null;
   }
 }

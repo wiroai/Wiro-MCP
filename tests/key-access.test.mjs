@@ -522,6 +522,49 @@ test('run_model and resume_workflow_run do not tell the caller to wait when the 
   });
 });
 
+// ----------------------------------------------------------------------------------------------------- agent tools
+
+// A Run or Read Access key may call no agent or Studio endpoint, so the session list that delete_agent_session reads
+// first is refused, and so would the deletion be: the refusal is the answer, not a deletion to confirm.
+test('delete_agent_session gives the Key Access refusal on its first call instead of asking to confirm a deletion', async () => {
+  const agents = [
+    ['studio', '/Studio/Message/Sessions', '/Studio/Message/ClearSession', ['s1', 'default']],
+    ['workflow-agent', '/StudioWorkflow/Message/Sessions', '/StudioWorkflow/Message/DeleteSession', ['s1']],
+    ['agent-guid-1', '/UserAgent/Message/Sessions', '/UserAgent/Message/DeleteSession', ['s1', 'default']],
+  ];
+  for (const [agent, sessions, remove, names] of agents) {
+    for (const [refused, call] of [[RUN_CALL, 'run'], [READ_CALL, 'read']]) {
+      const fake = fakeClient({ [sessions]: refusedWith(refused(sessions)), [remove]: refusedWith(refused(remove)) });
+      await withClient(fake, async client => {
+        for (const session of names) {
+          for (const confirm of [false, true]) {
+            const label = `${agent} ${session} ${call} confirm=${confirm}`;
+            const result = await client.callTool({ name: 'delete_agent_session', arguments: { agent, session, confirm } });
+            assert.equal(result.isError, true, label);
+            assert.equal(textOf(result), `## Error\n\n${refused(sessions)}`, label);
+            assert.equal(result.structuredContent, undefined, label);
+          }
+        }
+        // One refused read per call, and never the deletion.
+        assert.deepEqual([...new Set(fake.paths())], [sessions], agent);
+      });
+    }
+  }
+
+  // A session list that fails another way still leads to the change summary, as before.
+  const unavailable = fakeClient({ '/UserAgent/Message/Sessions': () => { throw new WiroApiError(503, 'Service Unavailable'); } });
+  await withClient(unavailable, async client => {
+    const result = await client.callTool({ name: 'delete_agent_session', arguments: { agent: 'agent-guid-1', session: 's1' } });
+    assert.notEqual(result.isError, true, textOf(result));
+    assert.match(textOf(result), /^## Confirm deletion\n/);
+    assert.deepEqual(result.structuredContent.nextAction, {
+      tool: 'delete_agent_session',
+      arguments: { agent: 'agent-guid-1', session: 's1', confirm: true },
+      reason: 'Ask the user to confirm this permanent deletion first.',
+    });
+  });
+});
+
 // ------------------------------------------------------------------------------------------------------------- (g)
 
 test('an older Wiro API, with no Key Access fields, gets exactly today\'s texts', async () => {
