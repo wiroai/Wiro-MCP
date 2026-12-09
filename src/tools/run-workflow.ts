@@ -14,10 +14,13 @@ import {
   type ApiEnvelope,
   type RefusalNoteOptions,
 } from '../utils/api.js';
+import { keyAccessRefusal } from '../utils/key-access.js';
 import { DEFAULT_WAIT_SECONDS, MAX_WAIT_SECONDS } from '../utils/poll.js';
 import { parseWorkflowSlug } from '../utils/workflow.js';
 import {
   readWorkflowRun,
+  startedRun,
+  unreadableRunResult,
   waitForWorkflowRun,
   workflowRunOutputSchema,
   workflowRunResult,
@@ -157,17 +160,15 @@ export function registerRunWorkflow(server: McpServer, client: WiroClient, notes
             ? await waitForWorkflowRun(client, workflowtoken, wait_seconds, extra)
             : await readWorkflowRun(client, workflowtoken, extra.signal);
           return workflowRunResult(run);
-        } catch {
+        } catch (error) {
           // The run exists and is being charged; hand back its token so the
           // caller keeps waiting instead of starting it a second time.
-          return workflowRunResult({
-            workflowtoken,
-            status: 'running',
-            canResume: false,
-            outputs: {},
-            steps: [],
-            counts: { failed: 0, aborted: 0, cancelled: 0, pending: 0, running: 0, completed: 0 },
-          });
+          const refusal = keyAccessRefusal(error);
+          if (refusal) {
+            return unreadableRunResult(workflowtoken, refusal.sentence,
+              'Do not call `run_workflow` again; that starts a second, separately charged run.');
+          }
+          return workflowRunResult(startedRun(workflowtoken));
         }
       } catch (error) {
         return errorResult(error);

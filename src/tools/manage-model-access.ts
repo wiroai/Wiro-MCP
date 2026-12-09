@@ -55,6 +55,7 @@ import {
   type RuleRow,
   type Surface,
 } from '../utils/controls.js';
+import { keyAccessRefusal, type KeyAccess } from '../utils/key-access.js';
 import { jsonSpan, quotedSpan } from '../utils/quoted-text.js';
 import { nextActionSchema, strictInput } from './schemas.js';
 
@@ -193,8 +194,8 @@ function word(access: Access | 'not named'): string {
   return access === 'allow' ? 'allowed' : access === 'block' ? 'blocked' : 'not named';
 }
 
-function refusedResult(action: Args['action'], workspace: ControlsWorkspace) {
-  const message = cannotChangeText(workspace, 'Model Access rules', 'model-access');
+function refusedResult(action: Args['action'], workspace: ControlsWorkspace, keyAccess?: KeyAccess) {
+  const message = cannotChangeText(workspace, 'Model Access rules', 'model-access', keyAccess);
   return result({
     action,
     outcome: 'refused' satisfies Outcome,
@@ -911,10 +912,13 @@ export function registerManageModelAccess(server: McpServer, client: WiroClient)
           list = await readRuleList(client, extra.signal);
         } catch (error) {
           if (extra.signal.aborted) throw error;
+          // A key that may not even read the rules may not change them.
+          const refusal = keyAccessRefusal(error);
+          if (refusal) return refusedResult(args.action, { kind: 'unknown' }, refusal.level);
           throw readFailure('The Model Access rules', error);
         }
-        // Wiro says whether it would take a change from this connection: a member gets the refusal here.
-        if (list.workspace.canManage === false) return refusedResult(args.action, list.workspace);
+        // Wiro says whether it would take a change from this connection: a member, or a Run Access key, gets the refusal here.
+        if (list.workspace.canManage === false) return refusedResult(args.action, list.workspace, list.caller?.keyAccess);
         // List's caller came in the same Wiro API release as Preview: without it there is no change summary, so no change.
         if (!list.caller) throw new Error(previewMissingText('model-access', list.workspace));
         return args.action === 'remove'

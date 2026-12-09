@@ -14,6 +14,14 @@ import {
   truncate,
   type ApiEnvelope,
 } from './api.js';
+import {
+  isLimitedKeyAccess,
+  KEY_ACCESS_CHANGER,
+  keyAccessCannot,
+  keyAccessRefusal,
+  toKeyAccess,
+  type KeyAccess,
+} from './key-access.js';
 import { oneLine, quotedSpan } from './quoted-text.js';
 import { keySafeErrorText, readProjects } from './wiro-project.js';
 import { canonicalStringify } from './workflow-artifacts.js';
@@ -158,6 +166,8 @@ export interface Caller {
   projectId?: string;
   /** In a team, the user id of the person this connection acts as: the creator of its key's project. */
   memberUuid?: string;
+  /** The Key Access of its key's project, when Wiro says it; a signed-in call has none. */
+  keyAccess?: KeyAccess;
 }
 
 function toWorkspace(value: unknown): ControlsWorkspace {
@@ -174,9 +184,11 @@ function toWorkspace(value: unknown): ControlsWorkspace {
 function toCaller(value: unknown): Caller | undefined {
   if (!isPlainObject(value)) return undefined;
   const projectId = asString(value.projectid)?.trim();
+  const keyAccess = toKeyAccess(value.keyaccess);
   return {
     ...(isSurface(value.surface) ? { surface: value.surface } : {}),
     ...(projectId && PROJECT_ID.test(projectId) ? { projectId } : {}),
+    ...(keyAccess ? { keyAccess } : {}),
   };
 }
 
@@ -1150,6 +1162,9 @@ export function refusalText(message: string): string {
 /** Why a read for a change failed, as one sentence that says nothing changed. */
 export function readFailure(what: string, error: unknown): Error {
   if (error instanceof ApiResultError) return new Error(`${withPeriod(error.message)} ${NOTHING_CHANGED}`);
+  // The project's Key Access refused the read, and a later try gets the same answer.
+  const refusal = keyAccessRefusal(error);
+  if (refusal) return new Error(`${refusal.sentence} ${NOTHING_CHANGED}`);
   return new Error(`${what} could not be read (${keySafeErrorText(error)}), so ${NOTHING_CHANGED.toLowerCase()} Try again in a moment.`);
 }
 
@@ -1180,9 +1195,21 @@ export function changeFailure(error: unknown, page: ControlsPage, unknownText: s
   return new Error(`${keySafeErrorText(error)}\n\n${unknownText}`);
 }
 
-/** The sentence for a connection that may read controls but not change them. */
-export function cannotChangeText(workspace: LinkedWorkspace, what: 'spend limits' | 'Model Access rules', page: ControlsPage): string {
+/**
+ * The sentence for a connection that may not change controls. A Run or Read Access key is kept out by its project's
+ * Key Access, whatever its creator's role, so the sentence says that instead of who has the role.
+ */
+export function cannotChangeText(
+  workspace: LinkedWorkspace,
+  what: 'spend limits' | 'Model Access rules',
+  page: ControlsPage,
+  keyAccess?: KeyAccess,
+): string {
   const url = controlsPageUrl(page, workspace);
+  if (isLimitedKeyAccess(keyAccess)) {
+    return `${keyAccessCannot(keyAccess, `change ${what}`)} ${NOTHING_CHANGED} ${KEY_ACCESS_CHANGER} `
+      + `${page === 'spend-limits' ? 'Spend Limits' : 'Model Access'} page: ${url}.`;
+  }
   if (workspace.kind === 'team') {
     return `Only a team admin or the organization's owner can change this team's ${what}, and this connection acts as a team `
       + `member without those rights. ${NOTHING_CHANGED} Ask a team admin to do it, with their own connection or at ${url}.`;

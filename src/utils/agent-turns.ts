@@ -51,6 +51,7 @@ import {
 } from './agent-setup.js';
 import { LIVE_CHANGE_NOTE } from './agent-config.js';
 import { connectionOf, connectorLabel, listConnections, type AgentConnection } from './agent-connectors.js';
+import { keyAccessRefusal } from './key-access.js';
 import {
   approvalReplySchema,
   formatApproval,
@@ -359,6 +360,8 @@ interface CollectedRuns {
   pending: boolean;
   /** Set for a hand-off once runs that start from now on are no longer counted. */
   closedBy?: 'next message' | 'time';
+  /** Set when the project's Key Access refused the read, so reading again cannot help. */
+  unreadable?: boolean;
 }
 
 /** When the next user message in the turn's session was created, from one short history page. */
@@ -472,6 +475,12 @@ async function collectStudioRuns(
     };
   } catch (error) {
     if (options.extra?.signal.aborted) throw error;
+    // The project's Key Access refused the read: a later read gets the same answer, so none is offered.
+    const refusal = keyAccessRefusal(error);
+    if (refusal) {
+      notes.push(`The model runs of this turn cannot be read with this connection: ${refusal.sentence}`);
+      return { pending: false, unreadable: true };
+    }
     notes.push(`The model runs of this turn could not be read (${readFailureReason(error)}). Call get_agent_message `
       + 'again to collect them; list_studio_results lists them too.');
     return { pending: false };
@@ -571,6 +580,8 @@ interface TurnState {
   awaitingBackgroundRuns: boolean;
   /** A hand-off whose turn says its result will not appear for this project: no nextAction to read it. */
   laterResultUnreadable: boolean;
+  /** The project's Key Access refused reading the message after Send: no nextAction, a wait would be refused too. */
+  keyAccessRefused: boolean;
 }
 
 export async function collectTurn(options: CollectTurnOptions): Promise<AgentTurnResult> {
@@ -661,18 +672,23 @@ export async function collectTurn(options: CollectTurnOptions): Promise<AgentTur
       ? { workflow: options.attachedWorkflow.fullSlug, loaded_updatetime: options.attachedWorkflow.updatetime }
       : {}),
   };
+  const readRefusal = readFailure !== undefined ? keyAccessRefusal(readFailure) : undefined;
   const state: TurnState = {
     invisible,
     afterSendFailure: readFailure !== undefined,
     runsUnread: false,
     awaitingBackgroundRuns: false,
     laterResultUnreadable: false,
+    keyAccessRefused: readRefusal !== undefined,
   };
 
   if (options.sessionCreated) {
     notes.push(`This message started a new session. Pass session "${session}" to continue the same conversation.`);
   }
-  if (readFailure !== undefined) {
+  if (readRefusal) {
+    notes.push(`Wiro queued this message (id ${messageId}), but it cannot be read with this connection: `
+      + `${readRefusal.sentence} It may already be running and is billed as usual. Do not send it again.`);
+  } else if (readFailure !== undefined) {
     notes.push(`Wiro queued this message (id ${messageId}) but it could not be read just now `
       + `(${readFailureReason(readFailure)}). It may already be running and is billed as usual. Do not send it `
       + 'again: follow nextAction to keep waiting for it.');
@@ -784,7 +800,7 @@ export async function collectTurn(options: CollectTurnOptions): Promise<AgentTur
           notes.push('No model runs were found for this turn. If the reply says results will follow later, '
             + `list_studio_results${since ? ` with since "${since}"` : ''} shows the runs Studio starts after this message.`);
         }
-      } else if (done) {
+      } else if (done && !collected.unreadable) {
         state.runsUnread = true;
       }
     }
@@ -825,6 +841,7 @@ function chooseNextAction(
   afterSend: boolean,
   connected: ReadonlySet<string>,
 ): NextAction | undefined {
+  if (state.keyAccessRefused) return undefined;
   if (!result.done) {
     if (state.invisible && !afterSend) {
       return {

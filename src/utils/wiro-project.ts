@@ -15,6 +15,7 @@ import {
   readConnector,
   type AgentConnection,
 } from './agent-connectors.js';
+import { keyAccessRefusal } from './key-access.js';
 import { quotedSpan } from './quoted-text.js';
 import { AGENT_AI_USAGE, skillOffTasksNote, taskLabel, taskNamedByWiro, WIRO_PROJECT_CREDENTIAL } from './user-agent.js';
 
@@ -67,8 +68,13 @@ function toListedProject(row: Record<string, unknown>, id: string, client: WiroC
   };
 }
 
-/** An error's text, or a fixed sentence when it may hold a raw answer. */
+/**
+ * An error's text, or a fixed sentence when it may hold a raw answer. A Key Access refusal keeps its sentence, which
+ * has a known form and names an endpoint at most.
+ */
 export function keySafeErrorText(error: unknown): string {
+  const refusal = keyAccessRefusal(error);
+  if (refusal) return refusal.sentence;
   const text = errorText(error);
   return /^Invalid JSON response|[{[]\s*"|api_?key|api_?secret|ipwhitelist/i.test(text) ? 'The answer could not be read.' : text;
 }

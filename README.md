@@ -397,7 +397,10 @@ they come in.
 
 Only the account owner, a team admin or the organization's owner can change them; other
 team members can read them. Calls act as the person who created the connected project, so
-with a team, connect a project you created as an admin. Every change shows a summary first
+with a team, connect a project you created as an admin. A project's Key Access also limits
+its API key, whoever created it: a Run Access key can read them but not change them, and a
+Read Access key can do neither. Only someone signed in to wiro.ai can change a project's Key
+Access, on the project's page. Every change shows a summary first
 (what it covers, the value before and after, what was spent this period) and is made only
 when the summary's own call is repeated with `confirm: true`. A confirm saves only the change
 its summary showed: if the limit or rule changed in between, or the call asks for something

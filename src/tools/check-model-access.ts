@@ -32,8 +32,10 @@ import {
   toRuleDecisions,
   whoCanChange,
   type ControlsWorkspace,
+  type RuleList,
   type Surface,
 } from '../utils/controls.js';
+import { isLimitedKeyAccess, KEY_ACCESS_CHANGER, keyAccessCannot, keyAccessRefusal } from '../utils/key-access.js';
 import { jsonSpan, quotedSpan } from '../utils/quoted-text.js';
 import { nextActionSchema, strictInput } from './schemas.js';
 
@@ -154,7 +156,15 @@ export function registerCheckModelAccess(server: McpServer, client: WiroClient):
         if (surface === 'web' && project !== undefined) {
           throw new Error('A dashboard run (surface web) uses no API key: leave out project, or pick the surface the key is used on.');
         }
-        const list = await readRuleList(client, signal);
+        let list: RuleList;
+        try {
+          list = await readRuleList(client, signal);
+        } catch (error) {
+          // A Read Access key may not read the rules, so it cannot check them either.
+          const refusal = signal.aborted ? undefined : keyAccessRefusal(error);
+          if (refusal) throw new Error(`${keyAccessCannot(refusal.level, 'check Model Access rules')} ${KEY_ACCESS_CHANGER}`);
+          throw error;
+        }
         const { workspace, caller, labels } = list;
         const canManage = workspace.canManage === true;
 
@@ -289,9 +299,12 @@ export function registerCheckModelAccess(server: McpServer, client: WiroClient):
           if (blocking.length > 1) {
             lines.push(`${blocking.length} rules block it, and every rule that applies must allow a model, so each of them must change: a narrower rule cannot open what a wider one blocks.`);
           }
+          const keyAccess = caller?.keyAccess;
           lines.push(canManage
             ? 'This connection can change the rules, after the user confirms a change summary. A model the rules allow is the other way out.'
-            : `This connection can only read the rules: ${whoCanChange(kind)} can change them, with their own connection or at ${controlsPageUrl('model-access', workspace)}. Or the user can pick another model.`);
+            : isLimitedKeyAccess(keyAccess)
+              ? `${keyAccessCannot(keyAccess, 'change the rules')} ${KEY_ACCESS_CHANGER} Model Access page: ${controlsPageUrl('model-access', workspace)}. Or the user can pick another model.`
+              : `This connection can only read the rules: ${whoCanChange(kind)} can change them, with their own connection or at ${controlsPageUrl('model-access', workspace)}. Or the user can pick another model.`);
         }
         const nextAction = fixes[0];
         if (nextAction) lines.push('', `**Next:** \`${nextAction.tool}\` with ${jsonSpan(nextAction.arguments)}. ${nextAction.reason}`);

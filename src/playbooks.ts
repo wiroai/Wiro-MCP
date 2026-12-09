@@ -721,6 +721,7 @@ Controls are a workspace's own rules for what it spends and which models it runs
 - Every call acts as the person who created the connected project, with that person's rights at the time. A team member without admin rights can read the team's controls but cannot change any of them: not the whole team's, not their own member limit, and not the limits and rules of the keys and agents they created or deployed.
 - An app connected with a browser sign-in acts as the person who created the project picked at sign-in. To change a team's controls that way, a team admin picks a project they created.
 - A deployed agent can never change controls, not even its own.
+- A project's Key Access limits its API key, whatever the role of the person who created it: a Run Access key reads controls but cannot change them, and a Read Access key can do neither. Only someone signed in to wiro.ai changes Key Access, on the project's page; no API key can. \`get_account\` and \`get_controls\` show the key's Key Access.
 - When this connection cannot change controls, say so, and say who can: a team admin or the organization's owner, with their own connection or in the Wiro dashboard.
 
 ## What a limit or a rule covers

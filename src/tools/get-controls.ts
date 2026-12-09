@@ -40,8 +40,16 @@ import {
   type RuleList,
   type TeamMember,
 } from '../utils/controls.js';
+import {
+  isLimitedKeyAccess,
+  KEY_ACCESS_CHANGER,
+  keyAccessCannot,
+  keyAccessLine,
+  keyAccessRefusal,
+  type KeyAccess,
+} from '../utils/key-access.js';
 import { oneLine, quotedSpan } from '../utils/quoted-text.js';
-import { readTeamMemberships, type TeamMembership } from '../utils/workspace.js';
+import { readListedWorkspace, readTeamMemberships, type ListedWorkspace, type TeamMembership } from '../utils/workspace.js';
 import { keySafeErrorText, readProjects } from '../utils/wiro-project.js';
 import { strictInput } from './schemas.js';
 
@@ -183,6 +191,32 @@ function memberLines(members: TeamMember[], caller: Caller | undefined): string[
   return lines;
 }
 
+/** Who may change the controls, from this connection's rights: its project's Key Access first, then its role. */
+function changesLine(canManage: boolean, kind: ControlsWorkspace['kind'], keyAccess: KeyAccess | undefined, listsRead: boolean): string {
+  if (canManage) {
+    return '**Changes:** this connection can change these Spend Limits and Model Access rules, with manage_spend_limit and '
+      + 'manage_model_access. Every change shows a summary first and waits for the user\'s yes.';
+  }
+  if (isLimitedKeyAccess(keyAccess)) {
+    const cannot = keyAccessCannot(keyAccess, `${listsRead ? '' : 'read or '}change Spend Limits and Model Access rules`);
+    return `**Changes:** ${cannot[0].toLowerCase()}${cannot.slice(1)} ${KEY_ACCESS_CHANGER}`;
+  }
+  return `**Changes:** this connection can only read them: ${whoCanChange(kind)} changes them, with their own `
+    + 'connection or in the Wiro dashboard.';
+}
+
+/** The team as Wallet/List names it, for a key that cannot read the teams; only when it is the controls' own team. */
+function listedTeam(listed: ListedWorkspace | undefined, workspace: ControlsWorkspace): TeamMembership | undefined {
+  if (listed?.kind !== 'team' || workspace.kind !== 'team') return undefined;
+  if (listed.teamGuid && workspace.teamGuid && listed.teamGuid !== workspace.teamGuid) return undefined;
+  return {
+    guid: listed.teamGuid ?? workspace.teamGuid ?? '',
+    ...(listed.teamName ? { teamName: listed.teamName } : {}),
+    ...(listed.organizationName ? { organizationName: listed.organizationName } : {}),
+    ...(listed.role ? { role: listed.role } : {}),
+  };
+}
+
 function workspaceLine(workspace: ControlsWorkspace, team: TeamMembership | undefined): string {
   if (workspace.kind !== 'team') return `**Workspace:** ${workspace.kind === 'personal' ? 'personal account' : 'unknown'}`;
   const teamName = team?.teamName?.trim() ? ` ${quotedSpan(team.teamName)}` : '';
@@ -239,7 +273,9 @@ export function registerGetControls(server: McpServer, client: WiroClient): void
         members: z.boolean().optional()
           .describe('In a team, also list the team\'s members with their user ids, to set a limit or a rule per member.'),
       }),
-      outputSchema: {
+      // Loose, as a client keeps the listed schema and refuses a key it lacks: a listing of this version takes a key a
+      // later version adds.
+      outputSchema: z.object({
         workspace: z.object({
           kind: z.enum(['personal', 'team', 'unknown']),
           teamGuid: z.string().optional(),
@@ -266,7 +302,9 @@ export function registerGetControls(server: McpServer, client: WiroClient): void
         usageError: z.string().optional(),
         membersError: z.string().optional(),
         dashboard: dashboardSchema,
-      },
+        keyAccess: z.enum(['full', 'run', 'read']).optional()
+          .describe('The Key Access of the connected project\'s API key when it limits the key: run, which reads these controls but cannot change them, or read, which can neither read nor change them. Absent for a Full Access key and when Wiro does not say. Only someone signed in to wiro.ai can change it.'),
+      }).loose(),
       annotations: {
         readOnlyHint: true,
         destructiveHint: false,
@@ -285,18 +323,34 @@ export function registerGetControls(server: McpServer, client: WiroClient): void
         if (signal.aborted) throw signal.reason ?? new Error('The call was cancelled.');
         const limits: LimitList | undefined = limitsRead.status === 'fulfilled' ? limitsRead.value : undefined;
         const rules: RuleList | undefined = rulesRead.status === 'fulfilled' ? rulesRead.value : undefined;
-        if (!limits && !rules) {
+        // A Read Access key may not read the lists: that is an answer, not a failure.
+        const limitsRefusal = limitsRead.status === 'rejected' ? keyAccessRefusal(limitsRead.reason) : undefined;
+        const rulesRefusal = rulesRead.status === 'rejected' ? keyAccessRefusal(rulesRead.reason) : undefined;
+        if (!limits && !rules && !limitsRefusal && !rulesRefusal) {
           throw new Error(`The controls could not be read: ${errorText((limitsRead as PromiseRejectedResult).reason)}`);
         }
+        const listedCaller = limits?.caller ?? rules?.caller;
+
+        // A Run or Read Access key cannot read the teams, and a Read Access key not even the lists: then the wallet's
+        // own answer names the workspace, the team and the role.
+        const listsKind = limits?.workspace.kind ?? rules?.workspace.kind;
+        const teamsRefused = teamsRead.status === 'rejected' && keyAccessRefusal(teamsRead.reason) !== undefined;
+        const listed = (!limits && !rules) || (teamsRefused && listsKind === 'team')
+          ? await readListedWorkspace(client, signal)
+          : undefined;
+        const keyAccess: KeyAccess | undefined = listedCaller?.keyAccess ?? listed?.keyAccess
+          ?? limitsRefusal?.level ?? rulesRefusal?.level;
 
         const workspace: ControlsWorkspace = limits && limits.workspace.kind !== 'unknown'
           ? limits.workspace
-          : rules?.workspace ?? limits?.workspace ?? { kind: 'unknown' };
+          : rules?.workspace ?? limits?.workspace
+            ?? (listed?.workspace
+              ? { kind: listed.workspace.kind, ...(listed.workspace.teamGuid ? { teamGuid: listed.workspace.teamGuid } : {}) }
+              : { kind: 'unknown' });
         const canManage = (limits?.workspace.canManage ?? rules?.workspace.canManage) === true;
-        const listedCaller = limits?.caller ?? rules?.caller;
-        const team = workspace.teamGuid && teamsRead.status === 'fulfilled'
+        const team = (workspace.teamGuid && teamsRead.status === 'fulfilled'
           ? teamsRead.value.find(candidate => candidate.guid === workspace.teamGuid)
-          : undefined;
+          : undefined) ?? listedTeam(listed?.workspace, workspace);
         const labels = rules?.labels ?? toCategoryLabels(undefined);
         const isTeam = workspace.kind === 'team' && Boolean(workspace.teamGuid);
         // A key acts as its project's creator, so in a team one member limit or rule may be this connection's own.
@@ -318,10 +372,22 @@ export function registerGetControls(server: McpServer, client: WiroClient): void
         if (signal.aborted) throw signal.reason ?? new Error('The call was cancelled.');
         const caller: Caller | undefined = memberUuid ? { ...(listedCaller ?? {}), memberUuid } : listedCaller;
 
+        // A part the project's Key Access keeps from this key gets one plain line instead of an error.
+        const refusedText = (error: unknown, what: string): string | undefined => {
+          const refusal = keyAccessRefusal(error);
+          return refusal ? keyAccessCannot(refusal.level, what) : undefined;
+        };
+
         let usageView: Usage | undefined;
         let usageError: string | undefined;
-        if (usageRead?.ok) usageView = toUsage(usageRead.body.usage, usage as 'month' | 'day', caller);
-        else if (usageRead) usageError = errorText(usageRead.error);
+        let usageLine: string | undefined;
+        if (usageRead?.ok) {
+          usageView = toUsage(usageRead.body.usage, usage as 'month' | 'day', caller);
+        } else if (usageRead) {
+          const refused = refusedText(usageRead.error, 'see the spending');
+          usageError = refused ?? errorText(usageRead.error);
+          usageLine = refused ?? `The spending could not be read: ${usageError}`;
+        }
 
         let memberList: TeamMember[] | undefined;
         let membersError: string | undefined;
@@ -332,26 +398,33 @@ export function registerGetControls(server: McpServer, client: WiroClient): void
         } else if (membersRead?.ok) {
           memberList = membersRead.list;
         } else if (membersRead) {
-          membersError = `${keySafeErrorText(membersRead.error)} Name members by user id; a limit or a rule names its member's user id.`;
-          membersLine = `The team's members could not be listed: ${membersError}`;
+          const refused = refusedText(membersRead.error, 'list the team\'s members');
+          membersError = `${refused ?? keySafeErrorText(membersRead.error)} Name members by user id; a limit or a rule names its member's user id.`;
+          membersLine = refused ? membersError : `The team's members could not be listed: ${membersError}`;
         }
         const memberName = memberUuid
           ? memberList?.find(member => member.uuid.toLowerCase() === memberUuid.toLowerCase())?.name
             ?? memberRows.find(row => row.target.toLowerCase() === memberUuid.toLowerCase() && row.targetName)?.targetName
           : undefined;
 
+        const spendLimitsError = limits
+          ? undefined
+          : refusedText((limitsRead as PromiseRejectedResult).reason, 'see spend limits')
+            ?? errorText((limitsRead as PromiseRejectedResult).reason);
+        const modelAccessError = rules
+          ? undefined
+          : refusedText((rulesRead as PromiseRejectedResult).reason, 'see Model Access rules')
+            ?? errorText((rulesRead as PromiseRejectedResult).reason);
+
         const lines = ['## Controls of this workspace', '', workspaceLine(workspace, team)];
-        lines.push(canManage
-          ? '**Changes:** this connection can change these Spend Limits and Model Access rules, with manage_spend_limit and '
-            + 'manage_model_access. Every change shows a summary first and waits for the user\'s yes.'
-          : `**Changes:** this connection can only read them: ${whoCanChange(workspace.kind)} changes them, with their own `
-            + 'connection or in the Wiro dashboard.');
+        if (keyAccess) lines.push(`**Key Access:** ${keyAccessLine(keyAccess)}`);
+        lines.push(changesLine(canManage, workspace.kind, keyAccess, Boolean(limits || rules)));
         lines.push(...callerLine(caller, memberName));
 
         const spendLimits = limits?.limits.map(row => limitView(row, caller));
         lines.push('', `### Spend limits${limits ? ` (${limits.limits.length})` : ''}`, '');
         if (!limits) {
-          lines.push(`The spend limits could not be read: ${errorText((limitsRead as PromiseRejectedResult).reason)}`);
+          lines.push(limitsRefusal ? spendLimitsError as string : `The spend limits could not be read: ${spendLimitsError}`);
         } else if (limits.limits.length === 0) {
           lines.push('No spend limits: nothing caps this workspace\'s spending beyond its balance.');
         } else {
@@ -361,7 +434,7 @@ export function registerGetControls(server: McpServer, client: WiroClient): void
         const modelAccessRules = rules?.rules.map(rule => ruleView(rule, labels, caller));
         lines.push('', `### Model Access rules${rules ? ` (${rules.rules.length})` : ''}`, '');
         if (!rules) {
-          lines.push(`The Model Access rules could not be read: ${errorText((rulesRead as PromiseRejectedResult).reason)}`);
+          lines.push(rulesRefusal ? modelAccessError as string : `The Model Access rules could not be read: ${modelAccessError}`);
         } else if (rules.rules.length === 0) {
           lines.push('No Model Access rules: every model can run.');
         } else {
@@ -372,15 +445,13 @@ export function registerGetControls(server: McpServer, client: WiroClient): void
         lines.push(`Categories a rule can name: ${CATEGORY_KEYS.map(key => `\`${key}\` (${labels[key]})`).join(', ')}.`);
 
         if (usageView) lines.push(...usageLines(usageView, workspace.kind));
-        if (usageError) lines.push('', `The spending could not be read: ${usageError}`);
+        if (usageLine) lines.push('', usageLine);
         if (memberList) lines.push(...memberLines(memberList, caller));
         if (membersLine) lines.push('', membersLine);
         // The pages open in this workspace, whichever one the browser is on.
         const dashboard = dashboardOf(workspace);
         lines.push('', `Dashboard: ${dashboard.spendLimits} and ${dashboard.modelAccess}`);
 
-        const spendLimitsError = limits ? undefined : errorText((limitsRead as PromiseRejectedResult).reason);
-        const modelAccessError = rules ? undefined : errorText((rulesRead as PromiseRejectedResult).reason);
         return {
           content: [{ type: 'text' as const, text: lines.join('\n') }],
           structuredContent: {
@@ -392,7 +463,15 @@ export function registerGetControls(server: McpServer, client: WiroClient): void
               ...(team?.role ? { role: team.role } : {}),
               canManage,
             },
-            ...(caller && (caller.surface || caller.projectId || caller.memberUuid) ? { caller } : {}),
+            ...(caller && (caller.surface || caller.projectId || caller.memberUuid)
+              ? {
+                caller: {
+                  ...(caller.surface ? { surface: caller.surface } : {}),
+                  ...(caller.projectId ? { projectId: caller.projectId } : {}),
+                  ...(caller.memberUuid ? { memberUuid: caller.memberUuid } : {}),
+                },
+              }
+              : {}),
             ...(spendLimits ? { spendLimits } : {}),
             ...(modelAccessRules ? { modelAccessRules } : {}),
             categories: categoryList(labels),
@@ -413,6 +492,9 @@ export function registerGetControls(server: McpServer, client: WiroClient): void
             ...(usageError ? { usageError } : {}),
             ...(membersError ? { membersError } : {}),
             dashboard,
+            // Only a level that limits the key: a client that listed the tools before this field refuses it, and
+            // every Full Access key would meet that.
+            ...(isLimitedKeyAccess(keyAccess) ? { keyAccess } : {}),
           },
         };
       } catch (error) {

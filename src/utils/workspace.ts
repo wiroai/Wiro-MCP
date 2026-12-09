@@ -1,5 +1,6 @@
 import type { WiroClient } from '../client.js';
 import { asString, hasErrorCode, isPlainObject, requireApiSuccess, type ApiEnvelope } from './api.js';
+import { toKeyAccess, type KeyAccess } from './key-access.js';
 import { quotedSpan } from './quoted-text.js';
 
 // The teams of the person who created the connected project, with that
@@ -108,15 +109,89 @@ async function ownedTeamOfWallet(
   return undefined;
 }
 
+/** The workspace a newer Wiro API names in Wallet/List for the caller's own wallet, with its team's guid. */
+export interface ListedWorkspace extends ConnectedWorkspace {
+  kind: 'personal' | 'team';
+  teamGuid?: string;
+}
+
+function listedName(value: unknown): string | undefined {
+  return typeof value === 'string' && value.trim() ? value : undefined;
+}
+
+function listedGuid(value: unknown): string | undefined {
+  const text = typeof value === 'string' ? value.trim() : '';
+  return text && text.length <= 64 ? text : undefined;
+}
+
+/**
+ * The workspace a Wallet/List answer names, when it names a valid one: `workspace: { type, teamguid, teamname,
+ * organizationname, role }` of a newer Wiro API. Undefined for an answer without it.
+ */
+export function listedWorkspace(body: unknown): ListedWorkspace | undefined {
+  const value = isPlainObject(body) ? body.workspace : undefined;
+  if (!isPlainObject(value)) return undefined;
+  if (value.type === 'personal') return { kind: 'personal' };
+  if (value.type !== 'team') return undefined;
+  const teamGuid = listedGuid(value.teamguid);
+  const teamName = listedName(value.teamname);
+  const organizationName = listedName(value.organizationname);
+  const role = value.role === 'admin' || value.role === 'member' ? value.role : undefined;
+  return {
+    kind: 'team',
+    ...(teamGuid ? { teamGuid } : {}),
+    ...(teamName ? { teamName } : {}),
+    ...(organizationName ? { organizationName } : {}),
+    ...(role ? { role } : {}),
+  };
+}
+
+/** The Key Access of the connected project's API key, when a Wallet/List answer says it; a signed-in call has none. */
+export function listedKeyAccess(body: unknown): KeyAccess | undefined {
+  const caller = isPlainObject(body) ? body.caller : undefined;
+  return isPlainObject(caller) ? toKeyAccess(caller.keyaccess) : undefined;
+}
+
+/**
+ * What Wallet/List says of the caller's own workspace and Key Access, for a call whose own answers leave them out:
+ * a Run or Read Access key cannot read the teams. Empty when Wallet/List says nothing or cannot be read.
+ */
+export async function readListedWorkspace(
+  client: WiroClient,
+  signal?: AbortSignal,
+): Promise<{ workspace?: ListedWorkspace; keyAccess?: KeyAccess }> {
+  try {
+    const body = await client.post<WalletListResponse>('/Wallet/List', {}, signal);
+    const workspace = listedWorkspace(body);
+    const keyAccess = listedKeyAccess(body);
+    return { ...(workspace ? { workspace } : {}), ...(keyAccess ? { keyAccess } : {}) };
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    return {};
+  }
+}
+
 /**
  * The workspace a wallet belongs to: a team wallet is keyed by the team id.
- * Unknown when the teams cannot be read.
+ * Unknown when the teams cannot be read. `listing` is the Wallet/List answer
+ * the wallet came in: when it names the workspace, as a newer Wiro API does,
+ * that is the answer and the teams are not read.
  */
 export async function workspaceOfWallet(
   client: WiroClient,
   wallet: Record<string, unknown> | undefined,
   signal?: AbortSignal,
+  listing?: unknown,
 ): Promise<ConnectedWorkspace> {
+  const listed = listedWorkspace(listing);
+  if (listed) {
+    return {
+      kind: listed.kind,
+      ...(listed.teamName ? { teamName: listed.teamName } : {}),
+      ...(listed.organizationName ? { organizationName: listed.organizationName } : {}),
+      ...(listed.role ? { role: listed.role } : {}),
+    };
+  }
   const owner = wallet ? asString(wallet.uuid) : undefined;
   try {
     const organizations = await readOrganizations(client, signal);
@@ -177,12 +252,12 @@ export interface PayingWallet {
  */
 export async function readPayingWallet(client: WiroClient, signal?: AbortSignal): Promise<PayingWallet> {
   try {
-    const wallets = (await client.post<WalletListResponse>('/Wallet/List', {}, signal)).wallet;
-    const wallet = primaryWallet(Array.isArray(wallets) ? wallets : []);
+    const listing = await client.post<WalletListResponse>('/Wallet/List', {}, signal);
+    const wallet = primaryWallet(Array.isArray(listing.wallet) ? listing.wallet : []);
     if (!wallet) return { workspace: { kind: 'unknown' }, balanceUsd: null };
     const balance = walletBalance(wallet);
     return {
-      workspace: await workspaceOfWallet(client, wallet, signal),
+      workspace: await workspaceOfWallet(client, wallet, signal, listing),
       balanceUsd: balance.totalUsd,
       storeRevenueUsd: balance.storeRevenueUsd,
       couponCreditUsd: balance.couponCreditUsd,
