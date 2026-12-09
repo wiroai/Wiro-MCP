@@ -93,6 +93,12 @@ test('parseToolsets: an invisible character in a name is spelled out, so the nam
   assert.throws(() => parseToolsets('mödels'), { message: `WIRO_TOOLSETS has an unknown tool group: "mödels". ${VALID}` });
 });
 
+test('parseToolsets: on a Node built without ICU the package still loads, and the refusal spells every non-ASCII character', () => {
+  const result = spawnSync(process.execPath, [fileURLToPath(new URL('./fixtures/no-icu.mjs', import.meta.url))], { encoding: 'utf8', timeout: 20_000 });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout, `WIRO_TOOLSETS has an unknown tool group: "m\\u00f6dels\\u200b". ${VALID}`);
+});
+
 test('parseToolsets: a long list or a long name gives a short message', () => {
   const junk = Array.from({ length: 1300 }, (_, i) => `junk${i}`).join(',');
   const listed = Array.from({ length: 10 }, (_, i) => `"junk${i}"`).join(', ');
@@ -120,13 +126,17 @@ test('createMcpServer and registerTools refuse a toolsets name that is not in TO
   });
 });
 
-async function promptNames(server) {
+// The tool and prompt names one server lists.
+async function listed(server) {
   const client = new Client({ name: 'test-client', version: '1.0.0' });
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   await server.connect(serverTransport);
   await client.connect(clientTransport);
   try {
-    return (await client.listPrompts()).prompts.map(prompt => prompt.name).sort();
+    return {
+      tools: (await client.listTools()).tools.map(tool => tool.name).sort(),
+      prompts: (await client.listPrompts()).prompts.map(prompt => prompt.name).sort(),
+    };
   } finally {
     await client.close();
     await server.close();
@@ -153,18 +163,16 @@ test('createMcpServer takes any list of known names, a Set included, and refuses
 test('createMcpServer reads toolsets once, so the tools and the prompts load from the list it checked', async () => {
   let reads = 0;
   const options = { get toolsets() { reads += 1; return reads === 1 ? ['agents'] : ['models', 'admin']; } };
-  const server = createMcpServer(fakeClient(), options);
+  const { tools, prompts } = await listed(createMcpServer(fakeClient(), options));
   assert.equal(reads, 1);
-  const names = await toolNames(server);
-  assert.ok(names.includes('deploy_agent') && !names.includes('run_model'), names.join(', '));
-  assert.deepEqual(await promptNames(createMcpServer(fakeClient(), { toolsets: ['agents'] })), ['create_with_studio', 'deploy_agent', 'talk_to_my_agent']);
+  assert.ok(tools.includes('deploy_agent') && !tools.includes('run_model'), tools.join(', '));
+  assert.deepEqual(prompts, ['create_with_studio', 'deploy_agent', 'talk_to_my_agent']);
 });
 
 test('toolsets null loads every group, its prompts included', async () => {
-  const names = await toolNames(createMcpServer(fakeClient(), { toolsets: null }));
-  for (const name of [...ALWAYS, ...CONTROLS_TOOLS, 'run_model', 'run_workflow', 'deploy_agent']) assert.ok(names.includes(name), name);
-  assert.deepEqual(await promptNames(createMcpServer(fakeClient(), { toolsets: null })),
-    ['build_workflow', 'create_with_studio', 'deploy_agent', 'talk_to_my_agent']);
+  const { tools, prompts } = await listed(createMcpServer(fakeClient(), { toolsets: null }));
+  for (const name of [...ALWAYS, ...CONTROLS_TOOLS, 'run_model', 'run_workflow', 'deploy_agent']) assert.ok(tools.includes(name), name);
+  assert.deepEqual(prompts, ['build_workflow', 'create_with_studio', 'deploy_agent', 'talk_to_my_agent']);
 });
 
 test('registerTools refuses an unknown name before it touches the server', () => {
