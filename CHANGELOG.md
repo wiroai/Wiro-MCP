@@ -3,25 +3,36 @@
 Notable changes to `@wiro-ai/wiro-mcp`. Releases before 2.0.0 are described on the
 [GitHub Releases](https://github.com/wiroai/Wiro-MCP/releases) page.
 
-## Unreleased
+## 2.4.0 (unreleased)
 
-`WIRO_TOOLSETS` fails closed: a name that is not a tool group stops the server instead of being skipped.
+`WIRO_TOOLSETS` fails closed: a name that is not a tool group stops the server instead of being skipped, so a typo
+never loads more tools than the list asked for.
 
-### Fixed
+A config whose `WIRO_TOOLSETS` holds such a name started in 2.3.1 and stops in this release, so check the value before
+you update. Every install that runs `npx @wiro-ai/wiro-mcp@latest` takes the release at its next start.
+
+### Breaking changes
 
 - A `WIRO_TOOLSETS` name that is not one of `models`, `workflows`, `agents` and `controls`, even next to valid ones,
-  stops the server before it loads any tool. The error on stderr lists the unknown names and the valid ones, and the
-  process exits with code 1. Until now unknown names were skipped, and a value with no valid name loaded every group:
-  `WIRO_TOOLSETS=model` or `readonly` loaded the controls tools (`manage_spend_limit`, `manage_model_access`) along
-  with the rest. A value that names no group, such as `,`, stops the server too. Names stay case-insensitive and
-  trimmed. Left out or empty, `WIRO_TOOLSETS` still loads every group, since some clients pass an optional setting
-  they were not given as an empty value.
+  stops the server before it loads any tool, and so does a value that names no group, such as `,`. The process exits
+  with code 1, and the error on stderr lists the unknown names and the valid ones. It shows at most 10 names, each cut
+  to 40 characters, and spells invisible characters such as a zero-width space as `\u200b`. Until now unknown names
+  were skipped, and a value with no valid name loaded every group: `WIRO_TOOLSETS=model`, `readonly` or `all` loaded
+  the controls tools (`manage_spend_limit`, `manage_model_access`) along with the rest, and `models,readonly` loaded
+  the models group. Names stay case-insensitive and trimmed. Left out, empty or blank, `WIRO_TOOLSETS` still loads
+  every group, since some clients pass an optional setting they were not given as an empty value.
+- `parseToolsets` throws on those values instead of skipping the names. `createMcpServer` and `registerTools` throw
+  when `options.toolsets` holds a name that is not in `TOOLSETS`, or is not a list; before, such a name was skipped.
+  Both read `options.toolsets` once, so the list they check is the list that loads. A program that passes known names,
+  in an array or a Set, or no `toolsets`, sees no change, except that `toolsets: null` now loads every prompt as well
+  as every tool (it loaded no prompt).
 
 ### Changed
 
-- `parseToolsets` throws on those values instead of skipping the names. `createMcpServer` and `registerTools` throw
-  when `options.toolsets` holds a name that is not in `TOOLSETS`; before, such a name was skipped. A program that
-  passes only known names, or no `toolsets`, sees no change.
+- The Docker examples pass `-e WIRO_TOOLSETS`. Without it, a `WIRO_TOOLSETS` set in a client's `env` never reached the
+  container, and every group loaded.
+- The README says that the conversation tools, which come with `workflows` as well as `agents`, also reach your
+  deployed agents.
 
 ## 2.3.1 (2026-12-02)
 

@@ -180,9 +180,11 @@ docker run -i --rm -e WIRO_API_KEY wiroai/wiro-mcp
 ```
 
 `-e WIRO_API_KEY` hands the variable from your environment to the container.
-For a project with signature-based auth, add `-e WIRO_API_SECRET` as well.
-`WIRO_TOOLSETS` passes through the same way. Keep `-i`, since the server reads
-its requests from stdin, and leave out `-t`.
+For a project with signature-based auth, add `-e WIRO_API_SECRET` as well. To
+choose tool groups, hand over `WIRO_TOOLSETS` the same way with
+`-e WIRO_TOOLSETS`: the container gets only the variables named with `-e`, so
+without it every group loads. Keep `-i`, since the server reads its requests
+from stdin, and leave out `-t`.
 
 In a client config, `docker` is the command and the credentials go in `env`.
 This works in Cursor, Claude Desktop and Windsurf:
@@ -192,7 +194,7 @@ This works in Cursor, Claude Desktop and Windsurf:
   "mcpServers": {
     "wiro": {
       "command": "docker",
-      "args": ["run", "-i", "--rm", "-e", "WIRO_API_KEY", "-e", "WIRO_API_SECRET", "wiroai/wiro-mcp"],
+      "args": ["run", "-i", "--rm", "-e", "WIRO_API_KEY", "-e", "WIRO_API_SECRET", "-e", "WIRO_TOOLSETS", "wiroai/wiro-mcp"],
       "env": {
         "WIRO_API_KEY": "your-api-key",
         "WIRO_API_SECRET": "your-api-secret"
@@ -205,11 +207,12 @@ This works in Cursor, Claude Desktop and Windsurf:
 **Claude Code:**
 
 ```bash
-claude mcp add wiro -e WIRO_API_KEY=your-api-key -e WIRO_API_SECRET=your-api-secret -- docker run -i --rm -e WIRO_API_KEY -e WIRO_API_SECRET wiroai/wiro-mcp
+claude mcp add wiro -e WIRO_API_KEY=your-api-key -e WIRO_API_SECRET=your-api-secret -- docker run -i --rm -e WIRO_API_KEY -e WIRO_API_SECRET -e WIRO_TOOLSETS wiroai/wiro-mcp
 ```
 
 For an API Key Only project, leave out the `WIRO_API_SECRET` value. Docker only
-passes variables that are set, so the `-e WIRO_API_SECRET` argument can stay.
+passes variables that are set, so the `-e WIRO_API_SECRET` argument can stay,
+and so can `-e WIRO_TOOLSETS` when you load every group.
 
 Image tags follow the npm versions: `wiroai/wiro-mcp:<version>` pins a release
 and `latest` is the newest one. A client does not fetch a newer `latest` by
@@ -425,10 +428,14 @@ All groups are on by default. Some clients work best with fewer tools; set
 `WIRO_TOOLSETS` to a comma-separated list of `models`, `workflows`, `agents`
 and `controls` to load only those. `get_account`, `get_playbook` and `search_docs` are always
 available, and `workflows` also brings the model search tools it needs. The
-conversation tools for Studio and the Workflow Agent, with
-`save_workflow_from_agent`, come with either `workflows` or `agents`, and each
-prompt appears only when its tools are loaded. If a job needs a tool from a
-group that is not loaded, the server instructions tell the assistant to say so.
+conversation tools come with either `workflows` or `agents`: `send_agent_message`
+and the tools that read, cancel and delete a conversation, with
+`list_studio_results`, `save_workflow_from_agent` and `answer_agent_approval`.
+They talk to Studio, the Workflow Agent and your deployed agents alike, so
+`workflows` alone can still message an agent you deployed and answer its
+approval cards. Each prompt appears only when its tools are loaded. If a job
+needs a tool from a group that is not loaded, the server instructions tell the
+assistant to say so.
 
 ```json
 "env": {
@@ -440,16 +447,19 @@ group that is not loaded, the server instructions tell the assistant to say so.
 Names are case-insensitive and the spaces around them are ignored. When
 `WIRO_TOOLSETS` is set, every name in it must be one of the four groups. An
 unknown name, even next to valid ones (`models,readonly`), stops the server
-before it loads any tool, with an error that lists the unknown names and the
-valid ones:
+before it loads any tool, and so does a value with no name in it, such as `,`.
+The error lists the unknown names and the valid ones:
 
 ```text
 Error: WIRO_TOOLSETS has an unknown tool group: "readonly". Valid tool groups: models, workflows, agents, controls.
 ```
 
-So a typo such as `model` never loads more tools than you asked for. Left out
-or empty, `WIRO_TOOLSETS` loads every group: some clients pass an optional
-setting they were not given as an empty value.
+So a typo such as `model` never loads more tools than you asked for. Some
+clients show only that the server failed to start or closed the connection;
+the error itself is in the client's log for that server. Left out, empty or
+blank, `WIRO_TOOLSETS` loads every group: some clients pass an optional setting
+they were not given as an empty value. With Docker, pass `-e WIRO_TOOLSETS` as
+well (see [Docker](#docker)).
 
 ### Paid and irreversible actions
 
@@ -650,7 +660,7 @@ To send headers of your own with every API request, pass `requestHeaders`: a fun
 
 | Export | Description |
 |--------|-------------|
-| `createMcpServer(client, options?)` | Creates an McpServer with the tools, prompts and server instructions registered. `options.toolsets` picks tool groups and the prompts that use them, and a name that is not in `TOOLSETS` throws; `options.instructions` replaces the instructions; `options.wrapTool(tool, handler)` returns the handler to register for each tool, for your own logging or permission checks; `options.maxToolInputElements` caps the array elements and object members one tool call may carry (default 10000, `Infinity` turns the check off) |
+| `createMcpServer(client, options?)` | Creates an McpServer with the tools, prompts and server instructions registered. `options.toolsets` (an array or other list of group names) picks tool groups and the prompts that use them, and a name that is not in `TOOLSETS` throws; `options.instructions` replaces the instructions; `options.wrapTool(tool, handler)` returns the handler to register for each tool, for your own logging or permission checks; `options.maxToolInputElements` caps the array elements and object members one tool call may carry (default 10000, `Infinity` turns the check off) |
 | `WiroClient` | API client with both auth types; `post(path, body)` calls any Wiro API endpoint with the same credentials, and `isOwnApiKey(value)` says whether a value is this client's key |
 | `registerTools(server, client, options?)` | Registers the tools on an McpServer you already have, with the same `toolsets` and `wrapTool` options. That server then lists every tool schema, its own tools included, as JSON Schema 2020-12 |
 | `advertiseJsonSchema2020_12(server)` | Makes an McpServer list its tool schemas as JSON Schema 2020-12. Call it when you register single tools from `@wiro-ai/wiro-mcp/tools` instead of using `registerTools` |
@@ -681,7 +691,7 @@ registerTools(myServer, client, { toolsets: ['models'] });
 | `WIRO_API_KEY` | Yes | Your Wiro project API key |
 | `WIRO_API_SECRET` | No | Your Wiro project API secret (for signature auth) |
 | `WIRO_API_BASE_URL` | No | Override API base URL (default: `https://api.wiro.ai/v1`) |
-| `WIRO_TOOLSETS` | No | Comma-separated tool groups to load: `models`, `workflows`, `agents`, `controls` (default: all). An unknown name stops the server from starting |
+| `WIRO_TOOLSETS` | No | Comma-separated tool groups to load: `models`, `workflows`, `agents`, `controls` (default, and when empty: all). An unknown name stops the server from starting |
 
 ## More from Wiro AI
 
