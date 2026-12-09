@@ -29,8 +29,8 @@ you update. Every install that runs `npx @wiro-ai/wiro-mcp@latest` takes the rel
 
 ### Changed
 
-- The Docker examples pass `-e WIRO_TOOLSETS`. Without it, a `WIRO_TOOLSETS` set in a client's `env` never reached the
-  container, and every group loaded.
+- The Docker client configs in the README pass `-e WIRO_TOOLSETS`, and the text says to add it. Without it, a
+  `WIRO_TOOLSETS` set in a client's `env` never reached the container, and every group loaded.
 - The README says that the conversation tools, which come with `workflows` as well as `agents`, also reach your
   deployed agents.
 

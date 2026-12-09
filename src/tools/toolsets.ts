@@ -13,8 +13,22 @@ const MAX_NAMES_SHOWN = 10;
 const MAX_NAME_LENGTH = 40;
 
 // Characters that print as nothing or as a plain space: zero-width and no-break spaces,
-// direction marks, variation selectors. Everything but the ordinary space.
-const INVISIBLE = /(?! )[\p{Default_Ignorable_Code_Point}\p{C}\p{Z}]/gu;
+// direction marks, variation selectors. Everything but the ordinary space. The pattern is
+// built on first use, never at load: Unicode property classes need ICU, and on a Node built
+// without it a literal would stop this module, and the whole package, from loading. There,
+// every character outside printable ASCII is spelled out instead.
+let invisible: RegExp | undefined;
+
+function invisibleCharacters(): RegExp {
+  if (!invisible) {
+    try {
+      invisible = new RegExp('(?! )[\\p{Default_Ignorable_Code_Point}\\p{C}\\p{Z}]', 'gu');
+    } catch {
+      invisible = /[^\x20-\x7e]/gu;
+    }
+  }
+  return invisible;
+}
 
 function isToolset(name: unknown): name is Toolset {
   return typeof name === 'string' && (TOOLSETS as readonly string[]).includes(name);
@@ -30,7 +44,7 @@ function shown(value: unknown): string {
   const characters = Array.from(value);
   const cut = characters.length > MAX_NAME_LENGTH;
   const quoted = JSON.stringify(cut ? characters.slice(0, MAX_NAME_LENGTH).join('') : value)
-    .replace(INVISIBLE, character => {
+    .replace(invisibleCharacters(), character => {
       const code = character.codePointAt(0) ?? 0;
       return code > 0xffff ? `\\u{${code.toString(16)}}` : `\\u${code.toString(16).padStart(4, '0')}`;
     });
