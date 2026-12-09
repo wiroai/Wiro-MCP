@@ -3,6 +3,26 @@
 Notable changes to `@wiro-ai/wiro-mcp`. Releases before 2.0.0 are described on the
 [GitHub Releases](https://github.com/wiroai/Wiro-MCP/releases) page.
 
+## Unreleased
+
+`WIRO_TOOLSETS` fails closed: a name that is not a tool group stops the server instead of being skipped.
+
+### Fixed
+
+- A `WIRO_TOOLSETS` name that is not one of `models`, `workflows`, `agents` and `controls`, even next to valid ones,
+  stops the server before it loads any tool. The error on stderr lists the unknown names and the valid ones, and the
+  process exits with code 1. Until now unknown names were skipped, and a value with no valid name loaded every group:
+  `WIRO_TOOLSETS=model` or `readonly` loaded the controls tools (`manage_spend_limit`, `manage_model_access`) along
+  with the rest. A value that names no group, such as `,`, stops the server too. Names stay case-insensitive and
+  trimmed. Left out or empty, `WIRO_TOOLSETS` still loads every group, since some clients pass an optional setting
+  they were not given as an empty value.
+
+### Changed
+
+- `parseToolsets` throws on those values instead of skipping the names. `createMcpServer` and `registerTools` throw
+  when `options.toolsets` holds a name that is not in `TOOLSETS`; before, such a name was skipped. A program that
+  passes only known names, or no `toolsets`, sees no change.
+
 ## 2.3.1 (2026-12-02)
 
 A dependency update; the tools, their descriptions and their results are the same as in 2.3.0.

@@ -12,7 +12,21 @@ const { version } = require('../package.json') as { version: string };
 const apiKey = process.env['WIRO_API_KEY'];
 const apiSecret = process.env['WIRO_API_SECRET'];
 const baseUrl = process.env['WIRO_API_BASE_URL'];
-const toolsets = parseToolsets(process.env['WIRO_TOOLSETS']);
+const toolsets = readToolsets(process.env['WIRO_TOOLSETS']);
+
+// A WIRO_TOOLSETS with a name this server does not know stops it before any tool loads:
+// skipping the name could load groups the list meant to leave out.
+function readToolsets(value: string | undefined) {
+  try {
+    return parseToolsets(value);
+  } catch (error) {
+    console.error(
+      `Error: ${(error as Error).message}\n\n` +
+      'The server did not start. Fix WIRO_TOOLSETS in your MCP server config, or leave it out to load every group.',
+    );
+    process.exit(1);
+  }
+}
 
 if (!apiKey) {
   console.error(
