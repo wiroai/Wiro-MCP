@@ -54,6 +54,7 @@ import {
   type ResolvedTarget,
   type Surface,
 } from '../utils/controls.js';
+import { keyAccessRefusal, type KeyAccess } from '../utils/key-access.js';
 import { jsonSpan, quotedSpan } from '../utils/quoted-text.js';
 import { nextActionSchema, strictInput } from './schemas.js';
 
@@ -191,8 +192,8 @@ function result(structured: Record<string, unknown>, lines: string[]) {
   return { content: [{ type: 'text' as const, text: lines.join('\n') }], structuredContent: structured };
 }
 
-function refusedResult(action: Args['action'], workspace: ControlsWorkspace) {
-  const message = cannotChangeText(workspace, 'spend limits', 'spend-limits');
+function refusedResult(action: Args['action'], workspace: ControlsWorkspace, keyAccess?: KeyAccess) {
+  const message = cannotChangeText(workspace, 'spend limits', 'spend-limits', keyAccess);
   return result({
     action,
     outcome: 'refused' satisfies Outcome,
@@ -605,10 +606,13 @@ export function registerManageSpendLimit(server: McpServer, client: WiroClient):
           list = await readLimitList(client, extra.signal);
         } catch (error) {
           if (extra.signal.aborted) throw error;
+          // A key that may not even read the limits may not change them.
+          const refusal = keyAccessRefusal(error);
+          if (refusal) return refusedResult(args.action, { kind: 'unknown' }, refusal.level);
           throw readFailure('The spend limits', error);
         }
-        // Wiro says whether it would take a change from this connection: a member gets the refusal here.
-        if (list.workspace.canManage === false) return refusedResult(args.action, list.workspace);
+        // Wiro says whether it would take a change from this connection: a member, or a Run Access key, gets the refusal here.
+        if (list.workspace.canManage === false) return refusedResult(args.action, list.workspace, list.caller?.keyAccess);
         // List's caller came in the same Wiro API release as Preview: without it there is no change summary, so no change.
         if (!list.caller) throw new Error(previewMissingText('spend-limits', list.workspace));
         return args.action === 'remove'

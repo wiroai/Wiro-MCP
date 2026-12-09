@@ -15,8 +15,17 @@ import {
   type ApiEnvelope,
 } from '../utils/api.js';
 import { isSurface, SURFACES } from '../utils/controls.js';
+import {
+  isLimitedKeyAccess,
+  KEY_ACCESS_CHANGER,
+  keyAccessCannot,
+  keyAccessLine,
+  keyAccessRefusal,
+  toKeyAccess,
+  type KeyAccess,
+} from '../utils/key-access.js';
 import { oneLine, quotedSpan } from '../utils/quoted-text.js';
-import { primaryWallet, walletBalance, workspaceOfWallet } from '../utils/workspace.js';
+import { listedKeyAccess, primaryWallet, walletBalance, workspaceOfWallet } from '../utils/workspace.js';
 import { strictInput } from './schemas.js';
 
 interface WalletListResponse extends ApiEnvelope {
@@ -26,6 +35,7 @@ interface WalletListResponse extends ApiEnvelope {
 interface SpendLimitListResponse extends ApiEnvelope {
   limits?: Array<Record<string, unknown>>;
   workspace?: unknown;
+  caller?: unknown;
 }
 
 export interface GetAccountOptions {
@@ -228,8 +238,21 @@ function transactionLines(transactions: z.infer<typeof transactionsSchema>): str
   return lines;
 }
 
-/** Who changes the workspace's controls, as get_account says it; the controls tools are named only when they are loaded. */
-function controlsLine(canManage: boolean | undefined, kind: string, controlsLoaded: boolean): string {
+/**
+ * Who changes the workspace's controls, as get_account says it; the controls tools are named only when they are
+ * loaded. A Run or Read Access key is kept out by its project's Key Access, whatever its creator's role.
+ */
+function controlsLine(
+  canManage: boolean | undefined,
+  kind: string,
+  controlsLoaded: boolean,
+  keyAccess?: KeyAccess,
+  limitsRead = true,
+): string {
+  if (isLimitedKeyAccess(keyAccess) && canManage !== true) {
+    return `${keyAccessCannot(keyAccess, 'change spend limits or Model Access rules')} ${KEY_ACCESS_CHANGER}`
+      + `${controlsLoaded && limitsRead ? ' get_controls shows them all.' : ''}`;
+  }
   if (canManage === false) {
     const who = kind === 'team' ? 'a team admin or the organization\'s owner' : 'the account owner';
     return controlsLoaded
@@ -252,7 +275,8 @@ export function registerGetAccount(server: McpServer, client: WiroClient, option
       title: 'Get Wiro account balance and workspace',
       description: 'Show which workspace the connected project belongs to (personal, or a team) and that '
         + 'workspace\'s wallet balance. Everything run or bought through this connection is charged to this '
-        + 'wallet. In a team it also gives the team role calls act with, admin or member. Use it before paid '
+        + 'wallet. In a team it also gives the team role calls act with, admin or member. Where Wiro says it, it gives '
+        + 'the Key Access of the project\'s API key: Full, Run or Read Access. Use it before paid '
         + 'work and when a call is refused for insufficient balance. With recent_transactions it also lists the '
         + 'wallet\'s latest transactions, the rows the Transactions page of the Wiro dashboard shows, which is how to '
         + 'check that a charge or a credit landed. A USAGE (AGENT PLAN) row is AI usage an agent\'s plan covered: it moved '
@@ -265,7 +289,9 @@ export function registerGetAccount(server: McpServer, client: WiroClient, option
         transactions_start: z.number().int().min(0).optional()
           .describe(`How many of the latest rows to skip, from nextStart in the last answer. Without recent_transactions it lists ${DEFAULT_TRANSACTIONS} rows.`),
       }),
-      outputSchema: {
+      // Loose, as a client keeps the listed schema and refuses a key it lacks: a listing of this version takes a key a
+      // later version adds.
+      outputSchema: z.object({
         workspace: z.object({
           kind: z.enum(['personal', 'team', 'unknown']),
           teamName: z.string().optional(),
@@ -290,7 +316,9 @@ export function registerGetAccount(server: McpServer, client: WiroClient, option
         controls: z.object({
           canManage: z.boolean().describe('Whether this connection can change the Spend Limits and Model Access rules.'),
         }).optional(),
-      },
+        keyAccess: z.enum(['full', 'run', 'read']).optional()
+          .describe('The Key Access of the connected project\'s API key, when Wiro says it: full; run (find and run models and workflows, and track its tasks); or read (find models, read prices, and read its own tasks and balance). Only someone signed in to wiro.ai can change it.'),
+      }).loose(),
       annotations: {
         readOnlyHint: true,
         destructiveHint: false,
@@ -308,14 +336,17 @@ export function registerGetAccount(server: McpServer, client: WiroClient, option
         const wallet = primaryWallet(wallets);
         const balance = wallet ? walletBalance(wallet) : null;
 
-        // The balance is still useful without the workspace name.
-        const workspace = await workspaceOfWallet(client, wallet, extra.signal);
+        // The balance is still useful without the workspace name. A newer Wiro API names the workspace in the wallet's answer.
+        const workspace = await workspaceOfWallet(client, wallet, extra.signal, walletResult);
+        // The project's Key Access: the wallet's answer says it, else the spend limits' answer or a refusal names it.
+        let keyAccess = listedKeyAccess(walletResult);
 
         const lines = ['## Wiro account', ''];
         lines.push(`**Workspace:** ${workspace.kind === 'team'
           ? `team${workspace.teamName?.trim() ? ` ${quotedSpan(workspace.teamName)}` : ''}${workspace.organizationName?.trim() ? ` (${quotedSpan(workspace.organizationName)})` : ''}`
           : workspace.kind}`);
         if (workspace.role) lines.push(`**Role in this team:** ${workspace.role}`);
+        const keyAccessAt = lines.length;
         if (balance) {
           lines.push(`**Balance:** $${balance.totalUsd}`);
           lines.push(`- Deposits: $${balance.depositUsd}`);
@@ -337,17 +368,28 @@ export function registerGetAccount(server: McpServer, client: WiroClient, option
             if (typeof listed.workspace.canmanage === 'boolean') canManage = listed.workspace.canmanage;
             if (listed.workspace.type === 'team' || listed.workspace.type === 'personal') controlsKind = listed.workspace.type;
           }
+          if (isPlainObject(listed.caller)) keyAccess ??= toKeyAccess(listed.caller.keyaccess);
           spendLimits = (listed.limits ?? []).filter(isPlainObject).map(toSpendLimit).filter((l): l is SpendLimit => l !== null);
           lines.push('', spendLimits.length ? '**Spend limits:**' : '**Spend limits:** none');
           lines.push(...spendLimits.map(spendLimitLine));
         } catch (error) {
           if (extra.signal.aborted) throw error;
-          spendLimitsError = errorText(error);
-          lines.push('', `The spend limits could not be read: ${spendLimitsError}`);
+          // A Read Access key may not see the limits: one plain line says so.
+          const refusal = keyAccessRefusal(error);
+          if (refusal) {
+            keyAccess ??= refusal.level;
+            spendLimitsError = keyAccessCannot(refusal.level, 'see spend limits');
+            lines.push('', spendLimitsError);
+          } else {
+            spendLimitsError = errorText(error);
+            lines.push('', `The spend limits could not be read: ${spendLimitsError}`);
+          }
         }
+        // A Run or Read Access key never changes controls, also when Wiro could not say so.
+        if (canManage === undefined && isLimitedKeyAccess(keyAccess)) canManage = false;
         lines.push('', 'A used-up spend limit refuses new work (error code 93) even when the wallet has money, '
           + 'and a Model Access rule can block a model (error code 92).');
-        lines.push(controlsLine(canManage, controlsKind, controlsLoaded));
+        lines.push(controlsLine(canManage, controlsKind, controlsLoaded, keyAccess, spendLimits !== undefined));
         if (workspace.role === 'member') {
           lines.push('Only a team admin can deploy an agent in this team. Starting, changing or paying for a team agent '
             + 'needs a team admin or the person who deployed it (for payments also the organization\'s owner).');
@@ -362,10 +404,19 @@ export function registerGetAccount(server: McpServer, client: WiroClient, option
             lines.push(...transactionLines(transactions));
           } catch (error) {
             if (extra.signal.aborted) throw error;
-            transactionsError = errorText(error);
-            lines.push('', `The transactions could not be read: ${transactionsError}`);
+            // Only a Full Access key reads the transactions: one plain line says so.
+            const refusal = keyAccessRefusal(error);
+            if (refusal) {
+              keyAccess ??= refusal.level;
+              transactionsError = keyAccessCannot(refusal.level, 'see the wallet\'s transactions');
+              lines.push('', transactionsError);
+            } else {
+              transactionsError = errorText(error);
+              lines.push('', `The transactions could not be read: ${transactionsError}`);
+            }
           }
         }
+        if (keyAccess) lines.splice(keyAccessAt, 0, `**Key Access:** ${keyAccessLine(keyAccess)}`);
 
         return {
           content: [{ type: 'text' as const, text: lines.join('\n') }],
@@ -378,6 +429,7 @@ export function registerGetAccount(server: McpServer, client: WiroClient, option
             ...(spendLimits ? { spendLimits } : {}),
             ...(spendLimitsError ? { spendLimitsError } : {}),
             ...(canManage !== undefined ? { controls: { canManage } } : {}),
+            ...(keyAccess ? { keyAccess } : {}),
           },
         };
       } catch (error) {
