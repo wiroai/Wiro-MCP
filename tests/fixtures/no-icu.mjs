@@ -1,6 +1,8 @@
-// Runs the package the way a Node built without ICU would: there, a regular expression
-// with a Unicode property class such as \p{Z} is a SyntaxError. Prints the refusal for a
-// name with a non-ASCII and an invisible character.
+// Imitates a Node built without ICU for the patterns this package builds at run time: there,
+// a regular expression with a Unicode property class such as \p{Z} is a SyntaxError. Regex
+// literals are not affected, so this checks only that the package builds its own pattern on
+// first use and falls back. Prints the refusal for a name with a non-ASCII and an invisible
+// character.
 const NativeRegExp = RegExp;
 globalThis.RegExp = new Proxy(NativeRegExp, {
   construct(target, args) {

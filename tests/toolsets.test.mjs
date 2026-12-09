@@ -93,7 +93,7 @@ test('parseToolsets: an invisible character in a name is spelled out, so the nam
   assert.throws(() => parseToolsets('mödels'), { message: `WIRO_TOOLSETS has an unknown tool group: "mödels". ${VALID}` });
 });
 
-test('parseToolsets: on a Node built without ICU the package still loads, and the refusal spells every non-ASCII character', () => {
+test('parseToolsets: the invisible-character pattern is built on first use, and without ICU the refusal spells every non-ASCII character', () => {
   const result = spawnSync(process.execPath, [fileURLToPath(new URL('./fixtures/no-icu.mjs', import.meta.url))], { encoding: 'utf8', timeout: 20_000 });
   assert.equal(result.status, 0, result.stderr);
   assert.equal(result.stdout, `WIRO_TOOLSETS has an unknown tool group: "m\\u00f6dels\\u200b". ${VALID}`);
