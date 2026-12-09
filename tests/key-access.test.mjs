@@ -251,9 +251,10 @@ test('get_account with a Run Access key names the team from Wallet/List and give
   await withClient(full, async client => {
     const result = await client.callTool({ name: 'get_account', arguments: {} });
     const lines = linesOf(result);
-    assert.equal(lines[4], '**Key Access:** Full Access: Key Access does not limit this project\'s API key.', textOf(result));
+    assert.equal(lines[4], '**Key Access:** Full Access: this project\'s API key can do everything an API key can.', textOf(result));
     assert.ok(lines.includes('This connection can change them with manage_spend_limit and manage_model_access, after a change summary; get_controls shows the rules and what each limit used.'), textOf(result));
-    assert.equal(result.structuredContent.keyAccess, 'full');
+    // A Full Access key keeps today's structured answer: no keyAccess field.
+    assert.equal('keyAccess' in result.structuredContent, false);
     assert.deepEqual(full.paths(), ['/Wallet/List', '/SpendLimit/List']);
   });
 });

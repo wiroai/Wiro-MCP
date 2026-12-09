@@ -303,7 +303,7 @@ export function registerGetControls(server: McpServer, client: WiroClient): void
         membersError: z.string().optional(),
         dashboard: dashboardSchema,
         keyAccess: z.enum(['full', 'run', 'read']).optional()
-          .describe('The Key Access of the connected project\'s API key, when Wiro says it: full; run, which reads these controls but cannot change them; or read, which can neither read nor change them. Only someone signed in to wiro.ai can change it.'),
+          .describe('The Key Access of the connected project\'s API key when it limits the key: run, which reads these controls but cannot change them, or read, which can neither read nor change them. Absent for a Full Access key and when Wiro does not say. Only someone signed in to wiro.ai can change it.'),
       }).loose(),
       annotations: {
         readOnlyHint: true,
@@ -492,7 +492,9 @@ export function registerGetControls(server: McpServer, client: WiroClient): void
             ...(usageError ? { usageError } : {}),
             ...(membersError ? { membersError } : {}),
             dashboard,
-            ...(keyAccess ? { keyAccess } : {}),
+            // Only a level that limits the key: a client that listed the tools before this field refuses it, and
+            // every Full Access key would meet that.
+            ...(isLimitedKeyAccess(keyAccess) ? { keyAccess } : {}),
           },
         };
       } catch (error) {

@@ -317,7 +317,7 @@ export function registerGetAccount(server: McpServer, client: WiroClient, option
           canManage: z.boolean().describe('Whether this connection can change the Spend Limits and Model Access rules.'),
         }).optional(),
         keyAccess: z.enum(['full', 'run', 'read']).optional()
-          .describe('The Key Access of the connected project\'s API key, when Wiro says it: full; run (find and run models and workflows, and track its tasks); or read (find models, read prices, and read its own tasks and balance). Only someone signed in to wiro.ai can change it.'),
+          .describe('The Key Access of the connected project\'s API key when it limits the key: run (find and run models and workflows, and track its tasks) or read (find models, read prices, and read its own tasks and balance). Absent for a Full Access key and when Wiro does not say. Only someone signed in to wiro.ai can change it.'),
       }).loose(),
       annotations: {
         readOnlyHint: true,
@@ -429,7 +429,9 @@ export function registerGetAccount(server: McpServer, client: WiroClient, option
             ...(spendLimits ? { spendLimits } : {}),
             ...(spendLimitsError ? { spendLimitsError } : {}),
             ...(canManage !== undefined ? { controls: { canManage } } : {}),
-            ...(keyAccess ? { keyAccess } : {}),
+            // Only a level that limits the key: a client that listed the tools before this field refuses it, and
+            // every Full Access key would meet that.
+            ...(isLimitedKeyAccess(keyAccess) ? { keyAccess } : {}),
           },
         };
       } catch (error) {

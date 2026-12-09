@@ -30,7 +30,7 @@ const NAMES: Record<KeyAccess, string> = {
 };
 
 const SCOPES: Record<KeyAccess, string> = {
-  full: 'Key Access does not limit this project\'s API key.',
+  full: 'this project\'s API key can do everything an API key can.',
   run: 'this project\'s API key can find and run models and workflows and track its tasks. It can\'t use agents or '
     + 'Studio, edit workflows, read transactions or change settings.',
   read: 'this project\'s API key can find models, read prices and read its own tasks and balance. It can\'t run or '

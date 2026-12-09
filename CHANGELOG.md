@@ -31,8 +31,8 @@ you update. Every install that runs `npx @wiro-ai/wiro-mcp@latest` takes the rel
 
 - Key Access, the setting on a project's page that gives the project's API key Full, Run or Read Access. Where Wiro
   names the level, `get_account` and `get_controls` show it in a `**Key Access:**` line that says what the key can do,
-  and in a new optional `keyAccess` field (`full`, `run` or `read`). A Wiro API that does not name the level gets the
-  same answers as before.
+  and, for a Run or Read Access key, in a new optional `keyAccess` field (`run` or `read`). A Full Access key, and a
+  Wiro API that does not name the level, get the same structured answers as before.
 
 ### Changed
 
@@ -46,8 +46,8 @@ you update. Every install that runs `npx @wiro-ai/wiro-mcp@latest` takes the rel
   JSON and plain text show as before.
 - `get_account` and `get_controls` list a loose top-level output object, as `get_model_schema` does since 2.2.0, so a
   client that listed this version takes a key a later version adds. A client that listed the tools under an earlier
-  version refuses the new `keyAccess` until it lists them again (in Claude Code, `/mcp` and reconnect). `keyAccess`
-  comes only once Wiro names the level.
+  version refuses the new `keyAccess` until it lists them again (in Claude Code, `/mcp` and reconnect); it comes only
+  for a Run or Read Access key.
 
 ### Fixed
 
