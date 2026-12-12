@@ -556,6 +556,39 @@ export function allParameterItems(groups: ToolListItem['parameters']): ToolParam
   return (Array.isArray(groups) ? groups : []).flatMap(group => (group && Array.isArray(group.items) ? group.items : []));
 }
 
+const isShowWhenValue = (value: unknown): value is string | number | boolean => typeof value === 'string'
+  || typeof value === 'boolean' || (typeof value === 'number' && Number.isFinite(value));
+
+/**
+ * When a field applies, from its `showwhen`: the ids of the other fields it waits on, each with the values, as text,
+ * any of which counts, and every id must hold. Undefined when the field always applies, as Wiro reads a `showwhen`
+ * it cannot read: not an object, or no entry with a text, a number, true or false. While the field does not apply,
+ * the model's page hides it and a run does not ask for it, so it is required only while it applies.
+ */
+export function showWhen(item: ToolParameterItem): Record<string, string[]> | undefined {
+  let raw = item.showwhen;
+  if (typeof raw === 'string') {
+    try {
+      raw = JSON.parse(raw);
+    } catch {
+      return undefined;
+    }
+  }
+  if (!isPlainObject(raw)) return undefined;
+  const conditions = Object.entries(raw).flatMap(([id, expected]) => {
+    const values = (Array.isArray(expected) ? expected : [expected]).filter(isShowWhenValue).map(String);
+    return id && values.length > 0 ? [[id, values] as const] : [];
+  });
+  return conditions.length > 0 ? Object.fromEntries(conditions) : undefined;
+}
+
+/** "`voice` is `Audio`", "`voice` is `Text` or `Both`", several fields joined by "and"; "" reads as empty. */
+function showWhenText(conditions: Record<string, string[]>): string {
+  return Object.entries(conditions)
+    .map(([id, values]) => `\`${id}\` is ${values.map(value => (value === '' ? 'empty' : `\`${value}\``)).join(' or ')}`)
+    .join(' and ');
+}
+
 export function formatModelList(models: ToolListItem[], header?: string): string {
   if (models.length === 0) return 'No models found.';
 
@@ -615,13 +648,16 @@ export function formatModelSchema(model: ToolListItem): string {
       }
 
       for (const param of group.items) {
-        const required = param.required ? ' **(required)**' : '';
+        const conditions = showWhen(param);
+        const when = conditions ? showWhenText(conditions) : undefined;
+        const required = param.required ? (when ? ` **(required when ${when})**` : ' **(required)**') : '';
         const defaultVal = parameterFallbackText(param);
         lines.push(`- **\`${param.id}\`** (${param.type})${required}${defaultVal}`);
         if (param.label) lines.push(`  ${param.label}`);
         if (param.description && param.description !== param.label) lines.push(`  ${param.description}`);
         if (param.placeholder) lines.push(`  Example: \`${param.placeholder}\``);
         if (param.note) lines.push(`  ${param.note}`);
+        if (when) lines.push(`  Applies only when ${when}; leave it out otherwise.`);
         if (param.type === 'fileinput') lines.push(`  Pass a URL directly (e.g. \`${param.id}: "https://..."\`) or use \`${param.id}Url\` for the URL field.`);
         if (param.type === 'multifileinput') lines.push(`  Pass the URLs comma-separated in \`${param.id.replace('Multiple', '')}UrlMultiple\`.`);
         if (param.type === 'combinefileinput') lines.push(`  Pass an array of URLs directly: \`${param.id}: ["https://...", "https://..."]\`. No upload needed.`);
@@ -1069,6 +1105,10 @@ function formatDynamicPriceDetailed(rows: DynamicPriceRow[], items: Map<string, 
     const single = !pixel && rows.length === 1 && keys.length === 0;
     const sharedCap = sharedMaxSeconds(rows);
     const rowCaps = sharedCap === null;
+    // Rows of two or more methods, such as per second of input audio and per run, each name their unit, under a
+    // header that names none.
+    const methods = [...new Set(rows.filter(isBilledMethod).map(row => row.priceMethod))];
+    const mixed = methods.length > 1;
     const after: string[] = [];
     let lines: string[];
 
@@ -1083,8 +1123,7 @@ function formatDynamicPriceDetailed(rows: DynamicPriceRow[], items: Map<string, 
         lines.push(`- Example: a 1440 x 1440 output with no input image is 2 blocks, so $${formatPrice(cost)}.`);
       }
     } else {
-      const method = rows.find(isBilledMethod)?.priceMethod ?? '';
-      lines = [`### Pricing (${PRICE_METHOD_LABELS[method]})`];
+      lines = [mixed ? '### Pricing' : `### Pricing (${PRICE_METHOD_LABELS[methods[0]]})`];
       if (single) {
         lines.push(rowPriceDetailed(rows[0], true, rowCaps));
       } else if (keys.length > 0) {
@@ -1107,7 +1146,7 @@ function formatDynamicPriceDetailed(rows: DynamicPriceRow[], items: Map<string, 
             return count > 0 && count === topQuantity.get(key) ? `qty: ${count} or more` : `qty: ${count}`;
           });
           const noteCell = rowNotes ? ` ${(notes[i] ?? '').replace(/\|/g, '\\|')} |` : '';
-          lines.push(`| ${values.join(' | ')} | ${rowPriceDetailed(row, false, rowCaps)} |${noteCell}`);
+          lines.push(`| ${values.join(' | ')} | ${rowPriceDetailed(row, mixed, rowCaps)} |${noteCell}`);
         });
         after.push(...unpricedOptionLines(rows, items));
       } else {
@@ -1118,8 +1157,12 @@ function formatDynamicPriceDetailed(rows: DynamicPriceRow[], items: Map<string, 
     }
 
     // A single price is followed directly by what it counts; a table or a list
-    // first gets a blank line, so these do not read as one of its rows.
-    after.push(...new Set(rows.map(row => PRICE_METHOD_RULES[row.priceMethod]).filter(Boolean)));
+    // first gets a blank line, so these do not read as one of its rows. Rows
+    // priced per output megapixel among other methods get the pixel rules here.
+    after.push(...new Set([
+      ...(!pixel && rows.some(isPixel) ? [PIXEL_RULES] : []),
+      ...rows.map(row => PRICE_METHOD_RULES[row.priceMethod]).filter(Boolean),
+    ]));
     const capRule = maxSecondsRule(rows);
     if (capRule && sharedCap !== null) after.push(capRule);
     if (sharedNote) after.push(`Note: ${sharedNote}`);
@@ -1163,21 +1206,16 @@ function formatDynamicPrice(rows: DynamicPriceRow[], detailed: boolean, items: M
     const unit = rows.filter(row => isBilledMethod(row) && !isMetered(row) && !isPixel(row));
     const pixel = rows.filter(isPixel);
     const parts: string[] = [];
-    if (unit.length > 0) {
-      const uniquePrices = new Map<string, { price: number; label: string }>();
-      for (const p of unit) {
-        const label = PRICE_METHOD_LABELS[p.priceMethod];
-        const key = `${p.price}-${label}`;
-        if (!uniquePrices.has(key)) {
-          uniquePrices.set(key, { price: p.price, label });
-        }
-      }
-      const entries = [...uniquePrices.values()].sort((a, b) => a.price - b.price);
-      const min = entries[0];
-      const max = entries[entries.length - 1];
-      parts.push(entries.length === 1
-        ? `$${formatPrice(min.price)} / ${min.label}`
-        : `$${formatPrice(min.price)} to $${formatPrice(max.price)} / ${min.label}`);
+    // One range per method, in the order of the rows: a price per second of
+    // input audio and a price per run are not on one scale, so no range spans two.
+    for (const method of new Set(unit.map(row => row.priceMethod))) {
+      const prices = [...new Set(unit.filter(row => row.priceMethod === method).map(row => row.price))].sort((a, b) => a - b);
+      const low = prices[0];
+      const high = prices[prices.length - 1];
+      const label = PRICE_METHOD_LABELS[method];
+      parts.push(low === high
+        ? `$${formatPrice(low)} / ${label}`
+        : `$${formatPrice(low)} to $${formatPrice(high)} / ${label}`);
     }
     if (pixel.length > 0) parts.push(pixelPrice(pixel));
     parts.push(...new Set(rows.filter(isMetered).map(meteredPrice)));
