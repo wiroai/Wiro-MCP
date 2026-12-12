@@ -3,6 +3,26 @@
 Notable changes to `@wiro-ai/wiro-mcp`. Releases before 2.0.0 are described on the
 [GitHub Releases](https://github.com/wiroai/Wiro-MCP/releases) page.
 
+## 2.5.0 (unreleased)
+
+### Added
+
+- `get_model_schema` says when a parameter applies. A parameter that the model's form shows only while other
+  parameters hold given values, such as SenseNova Realita's `lines`, which applies only while `voice` is `Text`, gets
+  a `showWhen` field, `{"voice": ["Text"]}`. Its text marks it "required when `voice` is `Text`" instead of
+  "required", and says to leave it out otherwise. A run does not ask for a parameter that does not apply, so
+  `required` holds only while it applies.
+
+### Fixed
+
+- A model whose price rows use more than one price method gets one range per method, in the order of its rows, where
+  the whole range took the unit of the cheapest row. In `search_models`, `recommend_model` and `get_model_schema`'s
+  `pricing`, SenseNova Realita read "$0.04 to $1.5 / per second of input audio", up to $90 for a 60-second
+  recording, and now reads "$0.04 to $0.07 / per second of input audio; $0.2 to $1.5 / per run".
+- `get_model_schema`'s price table for such a model names the unit of each price under a header that names none,
+  where every row took the unit of the first row in the header. Rows priced per output megapixel among other methods
+  bring the rules for counting pixels.
+
 ## 2.4.0 (2026-12-09)
 
 `WIRO_TOOLSETS` fails closed: a name that is not a tool group stops the server instead of being skipped, so a typo

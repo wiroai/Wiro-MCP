@@ -291,7 +291,8 @@ export const modelParameterSchema = z.object({
     .describe('What a run uses when the parameter is left out.'),
   sample: z.string().optional()
     .describe('The value from the model\'s page. A workflow step that leaves the parameter out gets it. A run does not: it leaves an optional parameter empty (a seed is picked at random) and refuses a required one that is left out.'),
-  required: z.boolean(),
+  required: z.boolean()
+    .describe('Whether a run must send it. With `showWhen`, only while the parameter applies.'),
   placeholder: z.string().optional(),
   note: z.string().optional(),
   options: z.array(z.object({
@@ -309,6 +310,8 @@ export const modelParameterSchema = z.object({
     maxFiles: z.number().int().positive(),
   }).loose()).optional()
     .describe('Choices of another field that let a run (run_model) take more files in this one: while `parameter` is `value`, a run takes up to this maxFiles. A workflow step takes maxFiles whatever the choice.'),
+  showWhen: z.record(z.string(), z.array(z.string())).optional()
+    .describe('Set when the parameter applies only while other parameters hold given values: each key is a parameter id, any of its values counts, and every key must hold, such as {"voice": ["Audio"]}. Otherwise leave it out: a run does not ask for it, even when it is required.'),
   advanced: z.boolean(),
   jsonSchema: z.record(z.string(), z.unknown()).optional(),
 }).loose();

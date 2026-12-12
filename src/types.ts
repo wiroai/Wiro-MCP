@@ -182,6 +182,12 @@ export interface ToolParameterItem {
    * `inputImageCount: 2` on an effect, raises it while that option is chosen.
    */
   maxinputlength?: number | string | null;
+  /**
+   * The field applies only while other fields of the form hold given values: a field id to one value or a list of
+   * values, such as `{ "voice": "Text" }` or `{ "voice": ["Text", "Both"] }`, and every entry must hold. Otherwise
+   * the model's page hides it and a run does not ask for it, so `required` holds only while it applies.
+   */
+  showwhen?: unknown;
 }
 
 export interface ToolParameterGroup {

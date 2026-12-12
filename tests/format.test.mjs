@@ -783,3 +783,174 @@ test('get_model_schema leaves out a hidden parameter, such as a file input\'s fo
     [['', ['inputImage', 'outputFormat']], ['Shown', ['seed']]]
   );
 });
+
+// SenseNova Realita V1.0 as Tool/Detail returns it: a recording priced per second of input audio, or typed lines
+// priced per run by length and resolution. Each voice has its own fields, which apply only while it is chosen.
+const REALITA_ROWS = [
+  { inputs: { voice: 'Audio', resolution: '544p' }, price: 0.04, priceMethod: 'per-input-audio-second', maxSeconds: 60 },
+  { inputs: { voice: 'Audio', resolution: '768p' }, price: 0.07, priceMethod: 'per-input-audio-second', maxSeconds: 60 },
+  ...[['5', 0.2, 0.25], ['10', 0.4, 0.5], ['15', 0.6, 0.75], ['20', 0.8, 1], ['30', 1.2, 1.5]].flatMap(([length, low, high]) => [
+    { inputs: { voice: 'Text', resolution: '544p', length }, price: low, priceMethod: 'per-run' },
+    { inputs: { voice: 'Text', resolution: '768p', length }, price: high, priceMethod: 'per-run' },
+  ]),
+];
+const REALITA_ITEMS = [
+  { id: 'inputImage', type: 'combinefileinput', label: 'Character', required: true, defaultvalue: 'realita-sampleinput-1.jpeg', maxinputlength: 1 },
+  { id: 'voice', type: 'radio', label: 'Voice', required: false, defaultvalue: 'Audio', value: 'Audio', optionsLoad: '', options: [{ value: 'Audio', text: 'Audio' }, { value: 'Text', text: 'Text' }] },
+  { id: 'inputAudio', type: 'combinefileinput', label: 'Voice', required: true, defaultvalue: 'realita-sampleinput-3.wav', maxinputlength: 1, showwhen: { voice: 'Audio' } },
+  { id: 'directions', type: 'textarea', label: 'Directions', required: false, defaultvalue: '', timeline: 'inputAudio', showwhen: { voice: 'Audio' } },
+  { id: 'lines', type: 'textarea', label: 'Lines', required: true, defaultvalue: '', showwhen: { voice: 'Text' } },
+  { id: 'referenceAudio', type: 'combinefileinput', label: 'Voice to use', required: true, defaultvalue: '', maxinputlength: 1, showwhen: { voice: 'Text' } },
+  { id: 'length', type: 'select', label: 'Length', required: false, defaultvalue: '10', optionsLoad: '', options: ['5', '10', '15', '20', '30'].map(value => ({ value, text: `${value} seconds` })), showwhen: { voice: 'Text' } },
+  { id: 'resolution', type: 'select', label: 'Resolution', required: false, advanced: true, defaultvalue: '768p', optionsLoad: '', options: [{ value: '544p', text: '544P' }, { value: '768p', text: '768P' }] },
+];
+const REALITA_LINE = '$0.04 to $0.07 / per second of input audio; $0.2 to $1.5 / per run';
+const REALITA_TABLE = [
+  '### Pricing',
+  '| voice | resolution | length | Price |',
+  '| --- | --- | --- | --- |',
+  '| Audio | 544p | - | $0.04 / per second of input audio |',
+  '| Audio | 768p | - | $0.07 / per second of input audio |',
+  '| Text | 544p | 5 | $0.2 / per run |',
+  '| Text | 768p | 5 | $0.25 / per run |',
+  '| Text | 544p | 10 | $0.4 / per run |',
+  '| Text | 768p | 10 | $0.5 / per run |',
+  '| Text | 544p | 15 | $0.6 / per run |',
+  '| Text | 768p | 15 | $0.75 / per run |',
+  '| Text | 544p | 20 | $0.8 / per run |',
+  '| Text | 768p | 20 | $1 / per run |',
+  '| Text | 544p | 30 | $1.2 / per run |',
+  '| Text | 768p | 30 | $1.5 / per run |',
+  '',
+  AUDIO_INPUTS,
+  'Each input counts at most 60 seconds.',
+].join('\n');
+
+// Realita's search line read "$0.04 to $1.5 / per second of input audio": up to $90 for a 60-second recording, when
+// a recording costs at most $4.20 and the typed lines $1.50.
+test('rows of two price methods give one range per method, each with its own unit', () => {
+  for (const model of [catalogModel('sensenova/sensenova-realita-v1-0', REALITA_ROWS), detailModel('sensenova/sensenova-realita-v1-0', REALITA_ROWS, REALITA_ITEMS)]) {
+    assert.equal(formatPricing(model), REALITA_LINE);
+    assert.equal(searchPricingLine(model), `- **Pricing:** ${REALITA_LINE}`);
+    assert.equal(toStructuredModel(model).pricing, REALITA_LINE);
+    assert.equal(toStructuredModelDetail(model).model.pricing, `${REALITA_LINE}. ${AUDIO_INPUTS} Each input counts at most 60 seconds.`);
+    // The table's header names no unit, so each price names its own.
+    assert.equal(schemaPricing(model), REALITA_TABLE);
+    assert.doesNotMatch(`${formatModelList([model])}\n${formatModelSchema(model)}`, /\$0\.04 to \$1\.5|\(per second of input audio\)/);
+  }
+
+  // The methods come in the order of the rows, and a method with one price shows that price.
+  const ordered = catalogModel('acme/clip', [
+    { inputs: { mode: 'fast' }, price: 0.1, priceMethod: 'per-run' },
+    { inputs: { mode: 'long' }, price: 0.002, priceMethod: 'per-input-video-second', maxSeconds: 120 },
+    { inputs: { mode: 'slow' }, price: 0.3, priceMethod: 'per-run' },
+  ]);
+  assert.equal(formatPricing(ordered), '$0.1 to $0.3 / per run; $0.002 / per second of input video');
+  assert.equal(toStructuredModelDetail(ordered).model.pricing, `$0.1 to $0.3 / per run; $0.002 / per second of input video. ${VIDEO_INPUTS} Each input counts at most 120 seconds.`);
+  assert.equal(schemaPricing(ordered), [
+    '### Pricing',
+    '| mode | Price |',
+    '| --- | --- |',
+    '| fast | $0.1 / per run |',
+    '| long | $0.002 / per second of input video |',
+    '| slow | $0.3 / per run |',
+    '',
+    VIDEO_INPUTS,
+    'Each input counts at most 120 seconds.',
+  ].join('\n'));
+
+  // A row priced per output megapixel among other methods brings the pixel rules; a row set when the run ends, its own words.
+  const pixel = catalogModel('acme/studio', [
+    { inputs: { output: 'image' }, price: 0.03, priceMethod: 'per-output-megapixel', priceExtra: 0.01 },
+    { inputs: { output: 'video' }, price: 0.5, priceMethod: 'per-run' },
+    { inputs: { output: 'audio' }, price: 0, priceMethod: 'reported-price', note: 'Billed from the seconds of audio made.' },
+  ]);
+  assert.equal(formatPricing(pixel), '$0.5 / per run; $0.03 per run for an output image up to 1024 x 1024 pixels, plus $0.01 per further 1024 x 1024 block; Set when the run ends: Billed from the seconds of audio made.');
+  assert.equal(schemaPricing(pixel), [
+    '### Pricing',
+    '| output | Price |',
+    '| --- | --- |',
+    '| image | $0.03 for the first block of the output image, plus $0.01 for each further block |',
+    '| video | $0.5 / per run |',
+    '| audio | Set when the run ends: Billed from the seconds of audio made. |',
+    '',
+    PIXEL_RULES,
+  ].join('\n'));
+
+  // Rows of one method keep their header and their bare prices; rows of an unknown method are not a second method.
+  assert.match(schemaPricing(catalogModel('acme/song', [
+    { inputs: { duration: '10' }, price: 0.005, priceMethod: 'per-run' },
+    { inputs: { duration: '30' }, price: 0.015, priceMethod: 'per-run' },
+  ])), /^### Pricing \(per run\)\n\| duration \| Price \|\n\| --- \| --- \|\n\| 10 \| \$0\.005 \|\n\| 30 \| \$0\.015 \|$/);
+  assert.match(schemaPricing(catalogModel('acme/mixed', [
+    { inputs: { r: 'a' }, price: 0.1, priceMethod: 'per-run' },
+    { inputs: { r: 'b' }, price: 0.2, priceMethod: 'cp' },
+  ])), /^### Pricing \(per run\)\n/);
+});
+
+test('get_model_schema says when a parameter applies, from its showwhen', () => {
+  const model = detailModel('sensenova/sensenova-realita-v1-0', REALITA_ROWS, REALITA_ITEMS);
+  const text = formatModelSchema(model);
+  const block = id => {
+    const start = text.indexOf(`- **\`${id}\`**`);
+    const end = text.indexOf('\n- **', start + 1);
+    return text.slice(start, end < 0 ? text.indexOf('\n\n', start) : end);
+  };
+
+  assert.match(block('inputImage'), /^- \*\*`inputImage`\*\* \(combinefileinput\) \*\*\(required\)\*\*/);
+  assert.doesNotMatch(block('inputImage'), /Applies only/);
+  assert.doesNotMatch(block('voice'), /required|Applies only/);
+  assert.match(block('inputAudio'), /^- \*\*`inputAudio`\*\* \(combinefileinput\) \*\*\(required when `voice` is `Audio`\)\*\*/);
+  assert.match(block('inputAudio'), /\n {2}Applies only when `voice` is `Audio`; leave it out otherwise\./);
+  for (const id of ['lines', 'referenceAudio']) {
+    assert.match(block(id), new RegExp(`^- \\*\\*\`${id}\`\\*\\* \\((textarea|combinefileinput)\\) \\*\\*\\(required when \`voice\` is \`Text\`\\)\\*\\*`), id);
+    assert.match(block(id), /\n {2}Applies only when `voice` is `Text`; leave it out otherwise\./, id);
+  }
+  // An optional parameter that applies only to one voice says so too, with its default.
+  assert.match(block('length'), /^- \*\*`length`\*\* \(select\) \(default: `10`\)\n/);
+  assert.match(block('length'), /\n {2}Applies only when `voice` is `Text`; leave it out otherwise\./);
+  assert.match(block('directions'), /\n {2}Applies only when `voice` is `Audio`; leave it out otherwise\./);
+  assert.doesNotMatch(text, /\*\*\(required\)\*\*[^\n]*\n(?: {2}[^\n]*\n)* {2}Applies only/);
+
+  const items = Object.fromEntries(toStructuredModelDetail(model).model.parameters.flatMap(group => group.items).map(item => [item.id, item]));
+  assert.deepEqual(
+    Object.fromEntries(Object.values(items).map(item => [item.id, [item.required, item.showWhen]])),
+    {
+      inputImage: [true, undefined],
+      voice: [false, undefined],
+      inputAudio: [true, { voice: ['Audio'] }],
+      directions: [false, { voice: ['Audio'] }],
+      lines: [true, { voice: ['Text'] }],
+      referenceAudio: [true, { voice: ['Text'] }],
+      length: [false, { voice: ['Text'] }],
+      resolution: [false, undefined],
+    },
+  );
+  assert.equal('showWhen' in items.inputImage, false);
+});
+
+test('a showwhen reads as Wiro reads it: lists, numbers, several fields, text, and none it cannot read', () => {
+  const schemaOf = showwhen => {
+    const model = detailModel('acme/form', '[{"inputs":{},"price":0.1,"priceMethod":"per-run"}]', [
+      { id: 'mode', type: 'select', label: 'Mode', options: ['a', 'b', 'c'].map(value => ({ value, text: value })) },
+      { id: 'field', type: 'text', label: 'Field', required: true, showwhen },
+    ]);
+    const item = toStructuredModelDetail(model).model.parameters[0].items[1];
+    const line = formatModelSchema(model).split('\n').find(entry => entry.startsWith('- **`field`**'));
+    return { showWhen: item.showWhen, line, applies: formatModelSchema(model).match(/ {2}Applies only when ([^\n]*); leave it out otherwise\./)?.[1] };
+  };
+
+  assert.deepEqual(schemaOf({ mode: ['b', 'c'] }), { showWhen: { mode: ['b', 'c'] }, line: '- **`field`** (text) **(required when `mode` is `b` or `c`)**', applies: '`mode` is `b` or `c`' });
+  assert.deepEqual(schemaOf({ mode: 'a', count: 5 }), { showWhen: { mode: ['a'], count: ['5'] }, line: '- **`field`** (text) **(required when `mode` is `a` and `count` is `5`)**', applies: '`mode` is `a` and `count` is `5`' });
+  assert.deepEqual(schemaOf('{"mode":"a","flag":true}'), { showWhen: { mode: ['a'], flag: ['true'] }, line: '- **`field`** (text) **(required when `mode` is `a` and `flag` is `true`)**', applies: '`mode` is `a` and `flag` is `true`' });
+  assert.deepEqual(schemaOf({ mode: ['', 'a'] }), { showWhen: { mode: ['', 'a'] }, line: '- **`field`** (text) **(required when `mode` is empty or `a`)**', applies: '`mode` is empty or `a`' });
+  // Entries it cannot read are dropped; with none left, the parameter always applies.
+  assert.deepEqual(schemaOf({ mode: 'a', other: { nested: true }, empty: [], bad: [null, Number.NaN] }), { showWhen: { mode: ['a'] }, line: '- **`field`** (text) **(required when `mode` is `a`)**', applies: '`mode` is `a`' });
+  for (const showwhen of [undefined, null, '', 'not json', '["a"]', [], ['mode'], {}, { mode: [] }, { mode: null }, { mode: { a: 1 } }, 5, true]) {
+    assert.deepEqual(schemaOf(showwhen), { showWhen: undefined, line: '- **`field`** (text) **(required)**', applies: undefined }, JSON.stringify(showwhen));
+  }
+  // An id such as __proto__ stays a plain key.
+  const proto = schemaOf(JSON.parse('{"__proto__":"x"}'));
+  assert.deepEqual(Object.keys(proto.showWhen), ['__proto__']);
+  assert.equal(Object.getPrototypeOf(proto.showWhen), Object.prototype);
+});

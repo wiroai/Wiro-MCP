@@ -17,6 +17,7 @@ import {
   parameterFallback,
   parameterRange,
   pricingNotes,
+  showWhen,
   shownParameterGroups,
   taskStatusText,
   toParameterOption,
@@ -302,6 +303,7 @@ export function toStructuredModelDetail(model: ToolListItem): {
         step?: number;
         maxFiles?: number;
         maxFilesByOption?: Array<{ parameter: string; value: string; maxFiles: number }>;
+        showWhen?: Record<string, string[]>;
         advanced: boolean;
         jsonSchema?: Record<string, unknown>;
       }>;
@@ -335,6 +337,7 @@ export function toStructuredModelDetail(model: ToolListItem): {
           options: (item.options ?? []).map(toParameterOption),
           ...parameterRange(item),
           ...fileLimit(item, everyItem),
+          showWhen: showWhen(item),
           advanced: item.advanced === true || String(item.advanced) === 'true',
           jsonSchema: parseJsonObject(item.jsonschema),
         })),
