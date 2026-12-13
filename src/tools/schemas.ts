@@ -263,7 +263,7 @@ export const modelSummarySchema = z.object({
   estimatedCostUsd: z.number().nullable().optional()
     .describe('Estimated USD cost of one run: the average of past runs for a model billed by run time, or the listed estimate of a price set when the run ends. Null when there is no such estimate, as for a model priced by its options: see pricing.'),
   discountPercent: z.number().optional()
-    .describe('Your discount on this model, in percent. It comes off the part of a charge paid from deposits; coupon credit and store revenue pay first, at the list price in pricing.'),
+    .describe('Your discount on this model, in percent. Below 100 it comes off the part of a charge paid from deposits; coupon credit and store revenue pay first, at the list price in pricing. At 100 a run is free: nothing is taken from any balance, and the run starts with any balance.'),
 });
 
 export const modelListOutputSchema = {

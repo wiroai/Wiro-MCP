@@ -3,6 +3,18 @@
 Notable changes to `@wiro-ai/wiro-mcp`. Releases before 2.0.0 are described on the
 [GitHub Releases](https://github.com/wiroai/Wiro-MCP/releases) page.
 
+## 2.5.1 (2026-12-12)
+
+### Fixed
+
+- A model with a 100% discount for the user says that a run is free. Wiro takes nothing from deposits, coupon credit
+  or store revenue for such a run, and the run starts with any balance, an empty one included. `search_models`,
+  `recommend_model` and `get_model_schema` said that every discount comes off only the part of a charge paid from
+  deposits, after coupon credit and store revenue pay at the list price, which holds only below 100%. The
+  `discountPercent` field's description and the `models` and `billing` playbooks say the same, and the playbooks no
+  longer say that such a run is refused with "Insufficient balance" under $0.50. The workflow minimum of $0.50 per
+  model step is unchanged.
+
 ## 2.5.0 (2026-12-12)
 
 ### Added

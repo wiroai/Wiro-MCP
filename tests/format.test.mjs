@@ -735,6 +735,24 @@ test('a model shows the caller\'s discount when Wiro returns one', () => {
     // Prices stay list prices.
     assert.equal(toStructuredModel(model).pricing, '$0.14 to $0.24 / per output file');
   }
+  // At 100% a run is free: nothing comes from coupon credit or store revenue
+  // either, and the run starts with any balance (Wiro, 2026-12-12).
+  for (const discount of [100, '100.00', '100%']) {
+    const model = { ...catalogModel('google/nano-banana-pro', rows), discount };
+    const list = formatModelList([model]);
+    const detail = formatModelSchema(model);
+    assert.match(list, /- \*\*Pricing:\*\* \$0\.14 to \$0\.24 \/ per output file\n- \*\*Your discount:\*\* 100%, so a run is free: nothing is taken from any balance\n/);
+    assert.match(detail, /\| 4K \| \$0\.24 \|\n\n\*\*Your discount:\*\* 100%, so a run of this model is free\. Nothing is taken from deposits, coupon credit or store revenue, and the run starts with any balance, an empty one included\.\n/);
+    assert.doesNotMatch(`${list}\n${detail}`, /paid from deposits|first, at the list price/);
+    assert.equal(toStructuredModel(model).discountPercent, 100);
+    assert.equal(toStructuredModelDetail(model).model.discountPercent, 100);
+    // Prices stay list prices.
+    assert.equal(toStructuredModel(model).pricing, '$0.14 to $0.24 / per output file');
+  }
+  // 99.99% is not free: the below-100 rule applies.
+  const almost = { ...catalogModel('google/nano-banana-pro', rows), discount: 99.99 };
+  assert.match(formatModelList([almost]), /- \*\*Your discount:\*\* 99\.99% off the part of a charge paid from deposits\n/);
+  assert.match(formatModelSchema(almost), /\*\*Your discount:\*\* 99\.99% off the part of a charge paid from deposits\. Charges use coupon credit and store revenue first, at the list price\.\n/);
   for (const discount of [null, undefined, 0, -5, 150, '', 'n/a']) {
     const model = { ...catalogModel('google/nano-banana-pro', rows), discount };
     assert.doesNotMatch(`${formatModelList([model])}\n${formatModelSchema(model)}`, /Your discount/);

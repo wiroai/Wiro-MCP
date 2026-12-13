@@ -1302,6 +1302,8 @@ test('the price guidance covers prices set when the run ends and prices that are
     assert.match(playbook, /compare the prices, and check the cheapest ones with `get_model_schema` before you name one: it checks the price against the model's settings and can read "No fixed price"\./);
     assert.match(playbook, /- A price set when the run ends, or billed turn by turn in a live session, gives the rates: estimate from them and say the charge is known after the run\. A price that reads "No fixed price" is charged for the time the run takes: say so before the run\./);
     assert.match(playbook, /A model that shows the user's discount takes it off the part of a charge paid from deposits/);
+    assert.match(playbook, /At 100% a run of that model is free: nothing is taken from any balance, coupon credit and store revenue included\./);
+    assert.match(playbook, /under \$0\.50, unless the user's discount on that model is 100%: such a run starts with any balance\./);
   });
 });
 
