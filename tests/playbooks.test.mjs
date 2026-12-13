@@ -726,3 +726,14 @@ test('the playbooks and send_agent_message say how setup replies, keys and the h
     assert.match(prompt.messages[0].content.text, /The agent must be running \(status 4\) and have AI usage it can pay for \(included usage left, or \$0\.50 in the Wiro balance\), unless my message is a "yes" or "yes N" to its setup proposals: Wiro answers those itself at any status and at no cost, and a "no" too while the agent is not running\./);
   });
 });
+
+test('the playbooks say a model with a 100% discount runs free, with any balance (2026-12-12)', () => {
+  const { models, billing } = PLAYBOOKS;
+  // Below 100% coupon credit and store revenue still pay first, at the list price.
+  assert.match(models, /- Prices are list prices\. A model that shows the user's discount takes it off the part of a charge paid from deposits; coupon credit and store revenue pay first, at the list price\. At 100% a run of that model is free: nothing is taken from any balance, coupon credit and store revenue included\./);
+  assert.match(models, /- A run is refused with "Insufficient balance" when the spendable balance for that model is under \$0\.50, unless the user's discount on that model is 100%: such a run starts with any balance\./);
+  assert.match(billing, /- Model run: refused with "Insufficient balance" when the spendable balance for that model is under \$0\.50\. Training a model needs \$10\. Neither applies to a model with a 100% discount for the user: its runs start with any balance\./);
+  assert.match(billing, /When it shows the user's discount, take it off the part the deposits will pay; at 100% the run costs nothing\./);
+  // The workflow floor is not lifted by a discount.
+  assert.match(billing, /- Workflow run or resume: the wallet must hold \$0\.50 for each model step that will run, counted up to the breakpoint when one is set\.\n/);
+});

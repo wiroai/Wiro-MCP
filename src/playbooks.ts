@@ -154,10 +154,10 @@ Example, "a 10 second clip of a city street at night with Kling": \`search_model
 
 - The price is a fixed price per run, a price per unit (per second of input or output video, per second of input audio, per prompt character, per token, per output file and so on), a price per output megapixel, or a rate per second of run time. A range means it depends on inputs such as resolution or duration: \`get_model_schema\` shows which. Quote the price at the size and count the user wants, or at the schema default, and say which.
 - A price set when the run ends, or billed turn by turn in a live session, gives the rates: estimate from them and say the charge is known after the run. A price that reads "No fixed price" is charged for the time the run takes: say so before the run.
-- Prices are list prices. A model that shows the user's discount takes it off the part of a charge paid from deposits; coupon credit and store revenue pay first, at the list price.
+- Prices are list prices. A model that shows the user's discount takes it off the part of a charge paid from deposits; coupon credit and store revenue pay first, at the list price. At 100% a run of that model is free: nothing is taken from any balance, coupon credit and store revenue included.
 - Successful tasks are billed. Failed tasks and tasks cancelled while queued are not; a task stopped while running can still be charged.
 - A finished task's result shows its cost: the amount charged, and the list price when the two differ. \`get_task_price\` gives the cost of a task whose result you do not have. Right after a task ends, the result can show only the list price, marked as such: \`get_task_price\` a moment later gives the amount charged.
-- A run is refused with "Insufficient balance" when the spendable balance for that model is under $0.50. Tell the user the balance from \`get_account\`.
+- A run is refused with "Insufficient balance" when the spendable balance for that model is under $0.50, unless the user's discount on that model is 100%: such a run starts with any balance. Tell the user the balance from \`get_account\`.
 - A run is refused with error code 92 when a Model Access rule blocks the model, and nothing is charged. The refusal names the rule, and \`check_model_access\` shows every rule that blocks it and why. Do not try again or switch to another model on your own: tell the user which rule blocked it. The account owner, a team admin or the organization's owner can change the rule with \`manage_model_access\` after a change summary, or at wiro.ai/panel/controls/model-access, or the user can pick another model. Playbook \`controls\` has the steps.
 - A run is refused with error code 93 when a spend limit of the workspace is used up, or when what is left of one does not cover a run whose price is known, and nothing is charged. \`get_controls\` shows the limit and when it resets. For a run that does not fit what is left, a cheaper run may fit: offer it with its price. When the refusal says runs in progress hold part of the limit, that part frees up as they end, so the same run may fit then. Otherwise do not repeat the same run until the limit resets or is raised.
 - With a balance of $250 or less, a wallet can have one unfinished task per $10 of balance, at least 1: $50 allows 5. A run over that is refused with "You have reached your concurrent task limit" and nothing is charged: start it again once a task finishes. Above $250 there is no such limit.
@@ -673,7 +673,7 @@ Where to see costs afterwards:
 
 ## Minimums and limits
 
-- Model run: refused with "Insufficient balance" when the spendable balance for that model is under $0.50. Training a model needs $10.
+- Model run: refused with "Insufficient balance" when the spendable balance for that model is under $0.50. Training a model needs $10. Neither applies to a model with a 100% discount for the user: its runs start with any balance.
 - Workflow run or resume: the wallet must hold $0.50 for each model step that will run, counted up to the breakpoint when one is set.
 - Studio and the Workflow Agent: at least $10 to start a turn. This is a minimum to start, not a spending cap, and one turn can cost more.
 - Running at the same time: with a balance of $250 or less, the wallet can have one unfinished task per $10 of balance, at least 1: $50 allows 5. Above $250 there is no such limit. In a team, all the team's tasks count. A model run or workflow start over the limit is refused with "You have reached your concurrent task limit" and nothing is charged: start it again once a task finishes, and run big batches a few at a time.
@@ -693,7 +693,7 @@ Where to see costs afterwards:
 
 ## Estimates and quotes
 
-- For usage-priced work, the estimate is the model price from \`get_model_schema\` times the number of runs or steps. When it shows the user's discount, take it off the part the deposits will pay. Say when the final cost depends on output length or duration, and get one yes on the total of a batch.
+- For usage-priced work, the estimate is the model price from \`get_model_schema\` times the number of runs or steps. When it shows the user's discount, take it off the part the deposits will pay; at 100% the run costs nothing. Say when the final cost depends on output length or duration, and get one yes on the total of a batch.
 - Known charges come as a quote first. After a clear yes, repeat the call as the quote's \`nextAction\` shows: \`confirm: true\` with \`confirm_charge_usd\` set to the approved amount. If the price changed in between, nothing is charged and a new quote comes back: show the new amount and ask again.
 - A move to a larger agent plan is prorated: the difference for the time left in the period, and the quote gives the amount Wiro works out. It goes by the second: a charge rounds up to the cent, and it costs at least one day. Its \`confirm_charge_usd\` is the most the user agreed to pay.
 - Turning an agent's skills on or off costs nothing: every plan includes every skill, and the plan keeps its price and the AI usage it includes.

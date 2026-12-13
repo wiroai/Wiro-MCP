@@ -606,7 +606,7 @@ export function formatModelList(models: ToolListItem[], header?: string): string
     const pricing = formatPricing(model);
     if (pricing) lines.push(`- **Pricing:** ${pricing}`);
     const discount = discountPercent(model);
-    if (discount !== null) lines.push(`- **Your discount:** ${discount}% off the part of a charge paid from deposits`);
+    if (discount !== null) lines.push(`- **Your discount:** ${discount === 100 ? FREE_RUN_SHORT : `${discount}% off the part of a charge paid from deposits`}`);
     lines.push('');
   }
 
@@ -631,7 +631,9 @@ export function formatModelSchema(model: ToolListItem): string {
   }
   const discount = discountPercent(model);
   if (discount !== null) {
-    lines.push(`**Your discount:** ${discount}% off the part of a charge paid from deposits. Charges use coupon credit and store revenue first, at the list price.`);
+    lines.push(discount === 100
+      ? `**Your discount:** ${FREE_RUN_LONG}`
+      : `**Your discount:** ${discount}% off the part of a charge paid from deposits. Charges use coupon credit and store revenue first, at the list price.`);
     lines.push('');
   }
 
@@ -1236,10 +1238,15 @@ function formatDynamicPrice(rows: DynamicPriceRow[], detailed: boolean, items: M
   }
 }
 
+/** What a 100% discount means, in a search result and in a model's detail. */
+const FREE_RUN_SHORT = '100%, so a run is free: nothing is taken from any balance';
+const FREE_RUN_LONG = '100%, so a run of this model is free. Nothing is taken from deposits, coupon credit or store revenue, and the run starts with any balance, an empty one included.';
+
 /**
- * The caller's discount on a model in percent, or null when there is none. Wiro
- * takes it off the part of a charge paid from deposits; coupon credit and store
- * revenue pay first, at the list price.
+ * The caller's discount on a model in percent, or null when there is none. Below
+ * 100, Wiro takes it off the part of a charge paid from deposits; coupon credit
+ * and store revenue pay first, at the list price. At 100 a run is free: nothing
+ * is taken from any balance, and the run starts with any balance.
  */
 export function discountPercent(model: Pick<ToolListItem, 'discount'>): number | null {
   const { discount } = model;
