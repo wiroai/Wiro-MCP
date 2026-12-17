@@ -267,6 +267,17 @@ For long generations, `run_model` returns the existing task ID and token when it
 wait budget expires. The assistant must continue with `wait_for_task`; retrying
 `run_model` creates a separate billable task.
 
+### PII Protection
+
+`run_model` (text models) and `send_agent_message` take `pii_protection`. With
+`true`, personal data in the text, such as names, email addresses, phone numbers,
+ID and card numbers and addresses, is hidden from the AI model: the model reads a
+placeholder such as `[PERSON_1]` for each value, and the answer you read back
+carries the real values. Files and attachments are not checked. Left out, a run is
+a plain run and a message follows the agent's own setting; an agent set to protect
+every message protects it either way. A result says when protection was on and how
+many placeholders the model read.
+
 ### Workflows
 
 A workflow chains models and built-in utility steps into one graph with its own
