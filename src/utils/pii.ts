@@ -7,7 +7,8 @@
 export const RUN_PII_DESCRIPTION = 'PII Protection, text models (LLMs) only: true hides personal data (names, email '
   + 'addresses, phone numbers, ID and card numbers, addresses) in the text parameters, messages and tool outputs from '
   + 'the model, which reads a placeholder such as [PERSON_1] for each value; the answer you read back carries the real '
-  + 'values. Files are not checked. Leave it out for a plain run; any other model refuses true.';
+  + 'values. Files are not checked. Send it on every turn: a turn that ended with tool calls is continued with it '
+  + 'again, as its nextAction shows. Leave it out for a plain run; any other model refuses true.';
 
 export const AGENT_PII_DESCRIPTION = 'PII Protection for this message: true hides personal data (names, email '
   + 'addresses, phone numbers, ID and card numbers, addresses) in it from the agent\'s AI model, which reads a '

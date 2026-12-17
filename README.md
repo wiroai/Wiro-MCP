@@ -276,7 +276,9 @@ placeholder such as `[PERSON_1]` for each value, and the answer you read back
 carries the real values. Files and attachments are not checked. Left out, a run is
 a plain run and a message follows the agent's own setting; an agent set to protect
 every message protects it either way. A result says when protection was on and how
-many placeholders the model read.
+many placeholders the model read. Send it on every turn of a chat: a protected turn
+that ended with tool calls is continued with `pii_protection: true` again, as its
+`nextAction` shows, so the tool outputs are hidden from the model too.
 
 ### Workflows
 

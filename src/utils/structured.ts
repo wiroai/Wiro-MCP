@@ -193,6 +193,7 @@ export function toStructuredTaskResult(
       result.task,
       result.outputs,
       task.parameters,
+      task.piiprotection === true,
     );
     if (continuation) result.nextAction = continuation;
   }
@@ -496,6 +497,7 @@ function createToolContinuationNextAction(
   task: StructuredTaskReference,
   outputs: StructuredTaskOutput[],
   parameters: Record<string, unknown>,
+  piiProtection: boolean,
 ): NextAction | undefined {
   if (!task.token || !task.model) return undefined;
 
@@ -521,11 +523,14 @@ function createToolContinuationNextAction(
     continuationParams.session_id = sessionValue;
   }
 
+  // A protected turn's tool outputs are protected too: Wiro masks them only
+  // when the continuation asks for it again.
   return {
     tool: 'run_model',
     arguments: {
       model: task.model,
       params: continuationParams,
+      ...(piiProtection ? { pii_protection: true } : {}),
     },
     reason: 'Execute each completed tool call, replace every `<tool result>` '
       + 'placeholder with that call’s result, then continue this task once.',

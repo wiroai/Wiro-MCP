@@ -128,6 +128,8 @@ export interface Task {
   modeldescription?: string;
   modelslugowner?: string;
   modelslugproject?: string;
+  /** True on a task whose run took PII Protection: its turn is continued with it again. */
+  piiprotection?: boolean;
 }
 
 export interface TaskDetailResponse {

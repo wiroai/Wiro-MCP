@@ -127,6 +127,32 @@ test('function calls retain stable IDs and return ordinary continuation params',
   assert.doesNotMatch(formatted, /raw debug transport/);
 });
 
+test('a protected turn is continued with pii_protection, so its tool outputs are masked too', () => {
+  const segments = [{
+    type: 'function_call',
+    id: 'fc_01',
+    call_id: 'call_01',
+    name: 'lookup_customer',
+    arguments: '{"name":"[PERSON_1]"}',
+    status: 'completed',
+  }];
+  const result = toStructuredTaskResult(taskWithContent(
+    { segments, finishreason: 'tool_calls' },
+    { piiprotection: true },
+  ));
+  assert.deepEqual(result.nextAction.arguments, {
+    model: 'owner/model',
+    params: {
+      previousTaskToken: 'task-token',
+      toolOutputs: [{ call_id: 'call_01', output: '<tool result>' }],
+    },
+    pii_protection: true,
+  });
+  // Any other task is continued as before.
+  const plain = toStructuredTaskResult(taskWithContent({ segments, finishreason: 'tool_calls' }));
+  assert.equal(Object.hasOwn(plain.nextAction.arguments, 'pii_protection'), false);
+});
+
 test('custom tool calls expose input and continuation call IDs', () => {
   const result = toStructuredTaskResult(taskWithContent({
     segments: [{

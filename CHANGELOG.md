@@ -13,7 +13,9 @@ Notable changes to `@wiro-ai/wiro-mcp`. Releases before 2.0.0 are described on t
   `run_model` takes it for text models: the text parameters, the chat messages and the tool outputs are covered,
   files are not. A run with it and the same run without it are two runs to the duplicate-run guard. Left out, a run
   is a plain run and a message follows the agent's own setting. A result says when protection was on and how many
-  placeholders the model read, with Wiro's note when only part of a long text was checked.
+  placeholders the model read, with Wiro's note when only part of a long text was checked. A protected turn that
+  ended with tool calls is continued with `pii_protection: true` again (its `nextAction` carries it), so the tool
+  outputs are hidden from the model too.
 
 ## 2.5.1 (2026-12-12)
 
