@@ -26,6 +26,7 @@ import {
   isToolCallSegment,
   normalizeTaskRawContent,
 } from './task-segments.js';
+import { isProtectedPiiLevel, type PiiLevel } from './pii.js';
 
 export type TaskState =
   | 'submitted'
@@ -157,7 +158,7 @@ export function toTaskReference(
 
 export function toStructuredTaskResult(
   task: Task,
-  fallback: { taskid?: string; tasktoken?: string; model?: string } = {},
+  fallback: { taskid?: string; tasktoken?: string; model?: string; piiLevel?: PiiLevel } = {},
 ): StructuredTaskResult {
   const state = getTaskState(task);
   const requireCompleteTurn = state !== 'running';
@@ -186,14 +187,17 @@ export function toStructuredTaskResult(
     result.response = task.debugoutput;
   }
   if (task.debugerror) result.error = task.debugerror;
+  // The level the run used: the caller's, else "ai" for a task whose row says it was protected (a row does not say
+  // which level).
+  const piiLevel = isProtectedPiiLevel(fallback.piiLevel) ? fallback.piiLevel : task.piiprotection === true ? 'ai' : undefined;
   if (!hasInvalidProjection && state === 'running') {
-    result.nextAction = createWaitNextAction(result.task);
+    result.nextAction = createWaitNextAction(result.task, piiLevel);
   } else if (!hasInvalidProjection && state === 'completed') {
     const continuation = createToolContinuationNextAction(
       result.task,
       result.outputs,
       task.parameters,
-      task.piiprotection === true,
+      piiLevel,
     );
     if (continuation) result.nextAction = continuation;
   }
@@ -208,6 +212,7 @@ export function toPendingTaskResult(params: {
   status?: string;
   task?: Task;
   reason?: string;
+  piiLevel?: PiiLevel;
 }): StructuredTaskResult {
   const taskReference = params.task
     ? toTaskReference(params.task, params)
@@ -224,7 +229,7 @@ export function toPendingTaskResult(params: {
     task: taskReference,
     outputs: [],
     ...(params.reason ? { error: params.reason } : {}),
-    nextAction: createWaitNextAction(taskReference),
+    nextAction: createWaitNextAction(taskReference, isProtectedPiiLevel(params.piiLevel) ? params.piiLevel : undefined),
   };
 }
 
@@ -481,10 +486,12 @@ function getOutputKind(
   return 'file';
 }
 
-function createWaitNextAction(task: StructuredTaskReference): NextAction {
+function createWaitNextAction(task: StructuredTaskReference, piiLevel?: PiiLevel): NextAction {
   const args: Record<string, unknown> = {};
   if (task.token) args.tasktoken = task.token;
   else if (task.id) args.taskid = task.id;
+  // A protected run's level goes with the wait, so its tool-call continuation keeps it.
+  if (piiLevel) args.pii_protection = piiLevel;
 
   return {
     tool: 'wait_for_task',
@@ -497,7 +504,7 @@ function createToolContinuationNextAction(
   task: StructuredTaskReference,
   outputs: StructuredTaskOutput[],
   parameters: Record<string, unknown>,
-  piiProtection: boolean,
+  piiLevel: PiiLevel | undefined,
 ): NextAction | undefined {
   if (!task.token || !task.model) return undefined;
 
@@ -523,14 +530,14 @@ function createToolContinuationNextAction(
     continuationParams.session_id = sessionValue;
   }
 
-  // A protected turn's tool outputs are protected too: Wiro masks them only
-  // when the continuation asks for it again.
+  // A protected turn's tool outputs are protected too, at the same level: Wiro
+  // masks them only when the continuation asks for it again.
   return {
     tool: 'run_model',
     arguments: {
       model: task.model,
       params: continuationParams,
-      ...(piiProtection ? { pii_protection: true } : {}),
+      ...(piiLevel ? { pii_protection: piiLevel } : {}),
     },
     reason: 'Execute each completed tool call, replace every `<tool result>` '
       + 'placeholder with that call’s result, then continue this task once.',

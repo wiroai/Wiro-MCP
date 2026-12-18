@@ -9,8 +9,10 @@ import { createMcpServer } from '../dist/server.js';
 import { registerRunModel } from '../dist/tools/run-model.js';
 import { piiProtectionNote } from '../dist/utils/pii.js';
 
-// PII Protection: run_model and send_agent_message pass `pii_protection` to Wiro as `piiprotection`, and a result
-// says what it did when Wiro's answer says it was on.
+// PII Protection: run_model and send_agent_message pass `pii_protection` (off, ai, client or live) to Wiro as
+// `piiprotection`, and a result says what it did when Wiro's answer names a level above off. At client and live Wiro
+// keeps no value: the note lists the values it handed back once, and the run's level goes with its wait and its
+// tool-call continuation.
 
 const TIMING = { maxWaitMs: 600, retryAfterMs: 250, unansweredWindowMs: 5_000 };
 
@@ -91,7 +93,7 @@ test('run_model sends pii_protection as piiprotection, and a run with it is not 
   await withFetch(api.fetch, async () => {
     const { client, close } = await connectRunModel();
     try {
-      for (const pii of [undefined, true, false]) {
+      for (const pii of [undefined, 'ai', 'off', 'client']) {
         const result = await client.callTool({
           name: 'run_model',
           arguments: { model: 'owner/llm', params: PARAMS, wait: false, ...(pii === undefined ? {} : { pii_protection: pii }) },
@@ -102,28 +104,42 @@ test('run_model sends pii_protection as piiprotection, and a run with it is not 
       await close();
     }
   });
-  assert.equal(api.runs.length, 3);
+  assert.equal(api.runs.length, 4);
   assert.deepEqual(api.runs[0].body, PARAMS, 'a plain run sends what it always sent');
-  assert.deepEqual(api.runs[1].body, { ...PARAMS, piiprotection: true });
-  assert.deepEqual(api.runs[2].body, { ...PARAMS, piiprotection: false });
+  assert.deepEqual(api.runs[1].body, { ...PARAMS, piiprotection: 'ai' });
+  assert.deepEqual(api.runs[2].body, { ...PARAMS, piiprotection: 'off' });
+  assert.deepEqual(api.runs[3].body, { ...PARAMS, piiprotection: 'client' });
   const runKeys = new Set(api.runs.map(run => run.runKey));
-  assert.equal(runKeys.size, 3, 'each one is its own run to the ledger');
+  assert.equal(runKeys.size, 4, 'each one is its own run to the ledger');
   for (const key of runKeys) assert.match(key, /^[0-9a-f]{64}$/);
 });
 
 test("run_model says what PII Protection did when Wiro's answer says it was on", async () => {
   const warning = 'PII Protection checked the first 50,000 characters of this run\'s text for names and addresses; the rest was checked for other personal data only.';
-  const api = fakeRunApi({ piiprotection: true, piimasked: 2, piiwarning: warning });
+  const api = fakeRunApi({ piiprotection: 'ai', piimasked: 2, piiwarning: warning });
   await withFetch(api.fetch, async () => {
     const { client, close } = await connectRunModel();
     try {
-      const submitted = await client.callTool({ name: 'run_model', arguments: { model: 'owner/llm', params: PARAMS, wait: false, pii_protection: true } });
-      assert.match(textOf(submitted), /PII Protection was on: the model read 2 placeholders in place of personal data/);
+      const submitted = await client.callTool({ name: 'run_model', arguments: { model: 'owner/llm', params: PARAMS, wait: false, pii_protection: 'ai' } });
+      assert.match(textOf(submitted), /PII Protection was on \(ai\): the model read 2 placeholders in place of personal data/);
       assert.ok(textOf(submitted).includes(warning));
-      const finished = await client.callTool({ name: 'run_model', arguments: { model: 'owner/llm', params: { ...PARAMS, prompt: 'Again' }, wait: true, timeout_seconds: 10, pii_protection: true } });
+      assert.equal(submitted.structuredContent.nextAction.arguments.pii_protection, 'ai', 'the wait keeps the level');
+      const finished = await client.callTool({ name: 'run_model', arguments: { model: 'owner/llm', params: { ...PARAMS, prompt: 'Again' }, wait: true, timeout_seconds: 10, pii_protection: 'ai' } });
       assert.notEqual(finished.isError, true, textOf(finished));
-      assert.match(textOf(finished), /PII Protection was on/);
+      assert.match(textOf(finished), /PII Protection was on \(ai\)/);
       assert.match(textOf(finished), /Ayşe Yılmaz/, 'the answer carries the real values Wiro gave back');
+    } finally {
+      await close();
+    }
+  });
+  // At client Wiro keeps nothing: the note lists what it masked, once.
+  const held = fakeRunApi({ piiprotection: 'client', piimasked: 1, piinames: {}, piiadded: [{ placeholder: '[PERSON_4821]', kind: 'PERSON', value: 'Ayşe Yılmaz' }, { placeholder: 7 }] });
+  await withFetch(held.fetch, async () => {
+    const { client, close } = await connectRunModel();
+    try {
+      const submitted = await client.callTool({ name: 'run_model', arguments: { model: 'owner/llm', params: PARAMS, wait: false, pii_protection: 'client' } });
+      assert.match(textOf(submitted), /PII Protection was on \(client\): the model read 1 placeholder in place of personal data, and Wiro kept none of the values, so what you read back holds the placeholders\. They stand for: \[PERSON_4821\] = Ayşe Yılmaz\. Later reads show the placeholders only\./);
+      assert.equal(submitted.structuredContent.nextAction.arguments.pii_protection, 'client');
     } finally {
       await close();
     }
@@ -171,35 +187,41 @@ async function withServer(fake, callback) {
 }
 
 test('send_agent_message sends pii_protection as piiprotection, and the reply says what it did', async () => {
-  const queued = { result: true, errors: [], messageguid: 'msg-1', status: 'agent_queue', piiprotection: true, piimasked: 1 };
+  const queued = { result: true, errors: [], messageguid: 'msg-1', status: 'agent_queue', piiprotection: 'ai', piimasked: 1 };
   const fake = fakeClient({ '/UserAgent/Message/Send': queued });
   await withServer(fake, async client => {
-    const on = await client.callTool({ name: 'send_agent_message', arguments: { agent: 'agent-guid-1', message: 'Email Ayşe Yılmaz', wait_seconds: 0, pii_protection: true } });
+    const on = await client.callTool({ name: 'send_agent_message', arguments: { agent: 'agent-guid-1', message: 'Email Ayşe Yılmaz', wait_seconds: 0, pii_protection: 'ai' } });
     assert.notEqual(on.isError, true, textOf(on));
-    assert.ok(on.structuredContent.notes.some(note => /^PII Protection was on: the agent's AI model read 1 placeholder in place of personal data/.test(note)));
-    const off = await client.callTool({ name: 'send_agent_message', arguments: { agent: 'agent-guid-1', message: 'Email Ayşe Yılmaz', wait_seconds: 0, pii_protection: false } });
+    assert.ok(on.structuredContent.notes.some(note => /^PII Protection was on \(ai\): the agent's AI model read 1 placeholder in place of personal data/.test(note)));
+    const off = await client.callTool({ name: 'send_agent_message', arguments: { agent: 'agent-guid-1', message: 'Email Ayşe Yılmaz', wait_seconds: 0, pii_protection: 'off' } });
     assert.notEqual(off.isError, true, textOf(off));
     const unset = await client.callTool({ name: 'send_agent_message', arguments: { agent: 'agent-guid-1', message: 'Email Ayşe Yılmaz', wait_seconds: 0 } });
     assert.notEqual(unset.isError, true, textOf(unset));
   });
   const bodies = fake.callsTo('/UserAgent/Message/Send').map(call => call.body);
-  assert.equal(bodies[0].piiprotection, true);
-  assert.equal(bodies[1].piiprotection, false);
+  assert.equal(bodies[0].piiprotection, 'ai');
+  assert.equal(bodies[1].piiprotection, 'off');
   assert.equal(Object.hasOwn(bodies[2], 'piiprotection'), false, 'left out, the agent\'s own setting decides');
 });
 
 test('a message with attachments sends it as a form field', () => {
   const source = fs.readFileSync(new URL('../src/tools/send-agent-message.ts', import.meta.url), 'utf8');
   const formFields = source.slice(source.indexOf('const fields: Record<string, string> = {'), source.indexOf('response = await callAgentForm('));
-  assert.ok(formFields.includes("...(pii_protection !== undefined ? { piiprotection: String(pii_protection) } : {}),"));
+  assert.ok(formFields.includes("...(pii_protection !== undefined ? { piiprotection: pii_protection } : {}),"));
 });
 
-test('the note: placeholders, nothing found, a warning, and nothing at all when protection was off', () => {
-  assert.equal(piiProtectionNote({ piiprotection: true, piimasked: 3 }, 'model'), 'PII Protection was on: the model read 3 placeholders in place of personal data, and what you read back carries the real values.');
-  assert.equal(piiProtectionNote({ piiprotection: true, piimasked: 0 }, 'agent'), 'PII Protection was on: Wiro found no personal data to hide from the agent\'s AI model.');
-  assert.equal(piiProtectionNote({ piiprotection: true, piiwarning: '  Only part was read.  ' }, 'model'), 'PII Protection was on: Wiro found no personal data to hide from the model. Only part was read.');
-  assert.equal(piiProtectionNote({ piiprotection: false, piimasked: 2 }, 'model'), undefined);
-  assert.equal(piiProtectionNote({ piimasked: 2 }, 'model'), undefined);
+test('the note: placeholders, nothing found, a warning, the values at client and live, and nothing at off', () => {
+  assert.equal(piiProtectionNote({ piiprotection: 'ai', piimasked: 3 }, 'model'), 'PII Protection was on (ai): the model read 3 placeholders in place of personal data, and what you read back carries the real values.');
+  assert.equal(piiProtectionNote({ piiprotection: 'ai', piimasked: 0 }, 'agent'), 'PII Protection was on (ai): Wiro found no personal data to hide from the agent\'s AI model.');
+  assert.equal(piiProtectionNote({ piiprotection: 'live', piiwarning: '  Only part was read.  ' }, 'model'), 'PII Protection was on (live): Wiro found no personal data to hide from the model. Only part was read.');
+  assert.equal(
+    piiProtectionNote({ piiprotection: 'live', piimasked: 2, piiadded: [{ placeholder: '[EMAIL_12]', kind: 'EMAIL', value: 'jo@example.org' }, { placeholder: '[PERSON_3]', kind: 'PERSON', value: 'Jo Doe' }, 'junk', { placeholder: '[X_1]', value: '' }] }, 'agent'),
+    'PII Protection was on (live): the agent\'s AI model read 2 placeholders in place of personal data, and Wiro kept none of the values, so what you read back holds the placeholders. They stand for: [EMAIL_12] = jo@example.org; [PERSON_3] = Jo Doe. Later reads show the placeholders only.',
+  );
+  assert.equal(piiProtectionNote({ piiprotection: 'client', piimasked: 1 }, 'model'), 'PII Protection was on (client): the model read 1 placeholder in place of personal data, and Wiro kept none of the values, so what you read back holds the placeholders. Later reads show the placeholders only.');
+  for (const piiprotection of ['off', true, false, 'on', undefined]) {
+    assert.equal(piiProtectionNote({ piiprotection, piimasked: 2 }, 'model'), undefined, String(piiprotection));
+  }
   assert.equal(piiProtectionNote(undefined, 'model'), undefined);
-  assert.equal(piiProtectionNote({ piiprotection: true, piimasked: 1.5 }, 'model'), 'PII Protection was on: Wiro found no personal data to hide from the model.');
+  assert.equal(piiProtectionNote({ piiprotection: 'ai', piimasked: 1.5 }, 'model'), 'PII Protection was on (ai): Wiro found no personal data to hide from the model.');
 });

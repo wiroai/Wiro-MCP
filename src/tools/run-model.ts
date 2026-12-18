@@ -26,7 +26,7 @@ import {
   taskStatusText,
 } from '../utils/format.js';
 import { keyAccessRefusal } from '../utils/key-access.js';
-import { piiProtectionNote, RUN_PII_DESCRIPTION } from '../utils/pii.js';
+import { PII_LEVELS, piiProtectionNote, RUN_PII_DESCRIPTION, type PiiLevel } from '../utils/pii.js';
 import { MAX_WAIT_SECONDS, type ToolCallContext } from '../utils/poll.js';
 import {
   runKey,
@@ -291,8 +291,9 @@ function followedResult(
   task: { taskid?: string; tasktoken: string },
   model: string,
   waitedSeconds: number,
+  piiLevel?: PiiLevel,
 ): ToolResult {
-  const reference = { taskid: task.taskid, tasktoken: task.tasktoken, model };
+  const reference = { taskid: task.taskid, tasktoken: task.tasktoken, model, ...(piiLevel ? { piiLevel } : {}) };
   if (followed.kind === 'done') {
     return {
       content: createTaskContent(formatTaskResult(followed.task), followed.task),
@@ -369,7 +370,7 @@ export function registerRunModel(
         params: z.record(z.string(), z.unknown()).describe('Model-specific parameters as key-value pairs. Use get_model_schema to discover available parameters. Pass json and json-array parameters as structured JSON values in this same object. File parameters take public URLs, no upload needed: one URL for fileinput, an array of URLs for combinefileinput, and for multifileinput the URLs comma-separated in its matching ...UrlMultiple field. A parameter you leave out gets the default get_model_schema shows for it. A run fills nothing for the ones it marks as samples (file fields, ids that contain "input", the prompt and the LLM chat fields), picks a random seed, and refuses a required parameter that is missing. To continue a chat, send the same session_id with the next prompt, without previousTaskToken. A turn that ended with tool calls is continued with previousTaskToken, toolOutputs rows (call_id and output) and the same session_id, as its nextAction shows.'),
         wait: z.boolean().default(true).describe('If true, poll until completion and return the result. If false, return the task identifiers immediately.'),
         timeout_seconds: z.number().int().min(10).max(MAX_WAIT_SECONDS).default(45).describe(`Maximum seconds to wait when wait=true (up to ${MAX_WAIT_SECONDS}), counted from the start of the call. The 45-second default is safe for clients with a 60-second tool timeout; wait longer, such as 300 seconds for a video, when the client allows longer tool calls. A task that is still running then continues with wait_for_task.`),
-        pii_protection: z.boolean().optional().describe(RUN_PII_DESCRIPTION),
+        pii_protection: z.enum(PII_LEVELS).optional().describe(RUN_PII_DESCRIPTION),
       }, 'Model parameters go inside `params`.'),
       outputSchema: taskResultOutputSchema,
       annotations: {
@@ -472,7 +473,7 @@ export function registerRunModel(
             outcome = 'answered';
             return finish({
               content: [{ type: 'text', text: formatTaskSubmitted(task.taskid ?? '', task.tasktoken) }],
-              structuredContent: toPendingTaskResult({ ...task, model }),
+              structuredContent: toPendingTaskResult({ ...task, model, ...(pii_protection ? { piiLevel: pii_protection } : {}) }),
             });
           }
 
@@ -486,7 +487,7 @@ export function registerRunModel(
             continue;
           }
           outcome = 'answered';
-          return finish(followedResult(followed, task, model, waitedSeconds()));
+          return finish(followedResult(followed, task, model, waitedSeconds(), pii_protection));
         }
       } catch (error) {
         // Only an abort ends up here; the SDK sends no answer for a cancelled call.

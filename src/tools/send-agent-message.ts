@@ -38,7 +38,7 @@ import {
 } from '../utils/agent-turns.js';
 import { DEFAULT_WAIT_SECONDS, MAX_WAIT_SECONDS } from '../utils/poll.js';
 import { loadWorkflowAgentContext } from '../utils/workflow-agent.js';
-import { AGENT_PII_DESCRIPTION, piiProtectionNote } from '../utils/pii.js';
+import { AGENT_PII_DESCRIPTION, PII_LEVELS, piiProtectionNote } from '../utils/pii.js';
 import { strictInput } from './schemas.js';
 
 /** Chat commands that clear or restart a deployed agent. It runs one wherever it appears in a message. */
@@ -129,7 +129,7 @@ export function registerSendAgentMessage(server: McpServer, client: WiroClient, 
         wait_seconds: z.number().int().min(0).max(MAX_WAIT_SECONDS).default(DEFAULT_WAIT_SECONDS)
           .describe(`How long to wait for the reply before returning (0-${MAX_WAIT_SECONDS} seconds, default ${DEFAULT_WAIT_SECONDS}). Use 0 to `
             + 'return right after the message is queued.'),
-        pii_protection: z.boolean().optional().describe(AGENT_PII_DESCRIPTION),
+        pii_protection: z.enum(PII_LEVELS).optional().describe(AGENT_PII_DESCRIPTION),
       }),
       outputSchema: agentTurnOutputSchema,
       annotations: {
@@ -175,7 +175,7 @@ export function registerSendAgentMessage(server: McpServer, client: WiroClient, 
               sessionkey: resolved.session,
               ...(model ? { model } : {}),
               ...(attached ? { workflowContext: JSON.stringify(attached.context) } : {}),
-              ...(pii_protection !== undefined ? { piiprotection: String(pii_protection) } : {}),
+              ...(pii_protection !== undefined ? { piiprotection: pii_protection } : {}),
             };
             response = await callAgentForm(client, target, buildMessageForm(fields, files), extra.signal);
           } else {

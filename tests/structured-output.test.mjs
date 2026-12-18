@@ -127,7 +127,7 @@ test('function calls retain stable IDs and return ordinary continuation params',
   assert.doesNotMatch(formatted, /raw debug transport/);
 });
 
-test('a protected turn is continued with pii_protection, so its tool outputs are masked too', () => {
+test('a protected turn is continued at its level, so its tool outputs are masked too', () => {
   const segments = [{
     type: 'function_call',
     id: 'fc_01',
@@ -140,14 +140,21 @@ test('a protected turn is continued with pii_protection, so its tool outputs are
     { segments, finishreason: 'tool_calls' },
     { piiprotection: true },
   ));
+  // A task row says only that it was protected: the continuation goes at ai.
   assert.deepEqual(result.nextAction.arguments, {
     model: 'owner/model',
     params: {
       previousTaskToken: 'task-token',
       toolOutputs: [{ call_id: 'call_01', output: '<tool result>' }],
     },
-    pii_protection: true,
+    pii_protection: 'ai',
   });
+  // The level the run_model call used (run_model, or wait_for_task as its nextAction says) wins.
+  const live = toStructuredTaskResult(taskWithContent({ segments, finishreason: 'tool_calls' }, { piiprotection: true }), { piiLevel: 'live' });
+  assert.equal(live.nextAction.arguments.pii_protection, 'live');
+  // A wait keeps it too.
+  assert.deepEqual(toPendingTaskResult({ tasktoken: 'task-token', piiLevel: 'client' }).nextAction.arguments, { tasktoken: 'task-token', pii_protection: 'client' });
+  assert.deepEqual(toPendingTaskResult({ tasktoken: 'task-token', piiLevel: 'off' }).nextAction.arguments, { tasktoken: 'task-token' });
   // Any other task is continued as before.
   const plain = toStructuredTaskResult(taskWithContent({ segments, finishreason: 'tool_calls' }));
   assert.equal(Object.hasOwn(plain.nextAction.arguments, 'pii_protection'), false);
