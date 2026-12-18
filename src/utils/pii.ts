@@ -23,7 +23,7 @@ const LEVELS = '"off" sends it as typed. "ai" hides personal data (names, email 
   + 'Wiro keeps none of them: what you read back holds the placeholders, and this result lists each placeholder '
   + 'with its value once (later reads show the placeholders only).';
 
-export const RUN_PII_DESCRIPTION = `PII Protection, text models (LLMs) only: ${LEVELS} Files are not checked. Send `
+export const RUN_PII_DESCRIPTION = `PII Protection, for text models and models whose form has a textarea: ${LEVELS} Files are not checked. Send `
   + 'it on every turn: a turn that ended with tool calls is continued with the same level, as its nextAction shows. '
   + 'Leave it out for a plain run; any other model refuses a level above "off".';
 
