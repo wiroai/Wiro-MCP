@@ -132,8 +132,9 @@ export interface Task {
   modeldescription?: string;
   modelslugowner?: string;
   modelslugproject?: string;
-  /** True on a task whose run took PII Protection: its turn is continued with it again. */
-  piiprotection?: boolean;
+  /** The level a task's run took PII Protection at ("ai", "client" or "live"; true on a task stored before the level
+   * was kept): its turn is continued with it again. */
+  piiprotection?: boolean | 'ai' | 'client' | 'live';
 }
 
 export interface TaskDetailResponse {

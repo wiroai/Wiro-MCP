@@ -187,9 +187,10 @@ export function toStructuredTaskResult(
     result.response = task.debugoutput;
   }
   if (task.debugerror) result.error = task.debugerror;
-  // The level the run used: the caller's, else "ai" for a task whose row says it was protected (a row does not say
-  // which level).
-  const piiLevel = isProtectedPiiLevel(fallback.piiLevel) ? fallback.piiLevel : task.piiprotection === true ? 'ai' : undefined;
+  // The level the run used: the caller's, else the one the task's row says ("ai", "client" or "live"; a row stored
+  // before Wiro kept the level says only true, and goes at "ai").
+  const rowLevel = task.piiprotection;
+  const piiLevel = isProtectedPiiLevel(fallback.piiLevel) ? fallback.piiLevel : typeof rowLevel === 'string' && isProtectedPiiLevel(rowLevel) ? rowLevel : rowLevel === true ? 'ai' : undefined;
   if (!hasInvalidProjection && state === 'running') {
     result.nextAction = createWaitNextAction(result.task, piiLevel);
   } else if (!hasInvalidProjection && state === 'completed') {
