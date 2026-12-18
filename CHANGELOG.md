@@ -7,6 +7,15 @@ Notable changes to `@wiro-ai/wiro-mcp`. Releases before 2.0.0 are described on t
 
 ### Added
 
+- Controls know ten surfaces: `apps` joins the nine, after `extension`. It covers Wiro's own apps, such as Wiro
+  Translate: their runs counted as `mcp` before, and a limit or a rule on `mcp` no longer covers them. `get_controls` shows its spending, and spend limits, Model Access rules and
+  `check_model_access` can name it. `check_model_access` checks a run through it with this connection's key unless a
+  project or a member is named.
+
+## 2.6.0 (2026-12-18)
+
+### Added
+
 - PII Protection. `run_model` and `send_agent_message` take `pii_protection`, one of four levels. `"off"` sends
   the text as typed. `"ai"` hides personal data in the text (names, email addresses, phone numbers, ID and card
   numbers, addresses) from the AI model, which reads a placeholder such as `[PERSON_1]` for each value; Wiro keeps
