@@ -269,11 +269,11 @@ wait budget expires. The assistant must continue with `wait_for_task`; retrying
 
 ### PII Protection
 
-`run_model` (text models) and `send_agent_message` take `pii_protection`, one of
-four levels. Personal data in the text, such as names, email addresses, phone
-numbers, ID and card numbers and addresses, is hidden from the AI model at every
-level but `"off"`: the model reads a placeholder such as `[PERSON_1]` for each
-value.
+`run_model` (text models, and models whose form has a textarea, such as an image
+model's prompt) and `send_agent_message` take `pii_protection`, one of four
+levels. Personal data in the text, such as names, email addresses, phone numbers,
+ID and card numbers and addresses, is hidden from the AI model at every level but
+`"off"`: the model reads a placeholder such as `[PERSON_1]` for each value.
 
 | Level | The AI model sees | Wiro keeps the values | What you read back |
 | --- | --- | --- | --- |
