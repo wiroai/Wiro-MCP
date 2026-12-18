@@ -3,6 +3,23 @@
 Notable changes to `@wiro-ai/wiro-mcp`. Releases before 2.0.0 are described on the
 [GitHub Releases](https://github.com/wiroai/Wiro-MCP/releases) page.
 
+## Unreleased
+
+### Added
+
+- PII Protection. `run_model` and `send_agent_message` take `pii_protection`, one of four levels. `"off"` sends
+  the text as typed. `"ai"` hides personal data in the text (names, email addresses, phone numbers, ID and card
+  numbers, addresses) from the AI model, which reads a placeholder such as `[PERSON_1]` for each value; Wiro keeps
+  the values, and the answer read back carries them. `"client"` and `"live"` hide them from the model too, and Wiro
+  keeps none of them: the answer holds the placeholders, and the result's note lists each placeholder with its value
+  once (later reads show the placeholders only). `run_model` takes it for text models: the text parameters, the chat
+  messages and the tool outputs are covered, files are not. A run with it and the same run without it are two runs
+  to the duplicate-run guard. Left out, a run is a plain run and a message follows the agent's own starting level.
+  A result says which level applied and how many placeholders the model read, with Wiro's note when only part of a
+  long text was checked. A protected turn that ended with tool calls is continued at the same level (its
+  `nextAction` carries `pii_protection`, and so does a `wait_for_task` `nextAction`), so the tool outputs are hidden
+  from the model too.
+
 ## 2.5.1 (2026-12-12)
 
 ### Fixed

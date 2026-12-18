@@ -267,6 +267,26 @@ For long generations, `run_model` returns the existing task ID and token when it
 wait budget expires. The assistant must continue with `wait_for_task`; retrying
 `run_model` creates a separate billable task.
 
+### PII Protection
+
+`run_model` (text models) and `send_agent_message` take `pii_protection`, one of
+four levels. Personal data in the text, such as names, email addresses, phone
+numbers, ID and card numbers and addresses, is hidden from the AI model at every
+level but `"off"`: the model reads a placeholder such as `[PERSON_1]` for each
+value.
+
+| Level | The AI model sees | Wiro keeps the values | What you read back |
+| --- | --- | --- | --- |
+| `"off"` | the text as typed | no values to keep | the text as typed |
+| `"ai"` | placeholders | yes | the real values |
+| `"client"`, `"live"` | placeholders | no | placeholders; the result's note lists each one with its value once |
+
+Files and attachments are not checked. Left out, a run is a plain run and a message
+follows the agent's own starting level; a level below the lowest one the agent
+allows is raised to it. Send it on every turn of a chat: a protected turn that ended
+with tool calls is continued at the same level, as its `nextAction` shows, so the
+tool outputs are hidden from the model too.
+
 ### Workflows
 
 A workflow chains models and built-in utility steps into one graph with its own

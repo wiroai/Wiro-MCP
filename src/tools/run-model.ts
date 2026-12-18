@@ -26,6 +26,7 @@ import {
   taskStatusText,
 } from '../utils/format.js';
 import { keyAccessRefusal } from '../utils/key-access.js';
+import { PII_LEVELS, piiProtectionNote, RUN_PII_DESCRIPTION, type PiiLevel } from '../utils/pii.js';
 import { MAX_WAIT_SECONDS, type ToolCallContext } from '../utils/poll.js';
 import {
   runKey,
@@ -206,6 +207,15 @@ function ageText(ms: number): string {
 }
 
 /** Marks a result as the task of an earlier identical call. */
+/** The result with a closing note on its first text, such as what PII Protection did. */
+function withClosingNote(result: ToolResult, note: string): ToolResult {
+  const [first, ...rest] = result.content;
+  const content: TaskContentBlock[] = first?.type === 'text'
+    ? [{ ...first, text: `${first.text}\n\n${note}` }, ...rest]
+    : [...result.content, { type: 'text', text: note }];
+  return { ...result, content };
+}
+
 function withReuseNote(result: ToolResult, ageMs: number): ToolResult {
   const note = `This call continued the task of an identical run_model call made ${ageText(ageMs)} ago, whose answer `
     + 'did not reach you, instead of starting and billing a new task. If the user wants a separate second run, '
@@ -281,8 +291,9 @@ function followedResult(
   task: { taskid?: string; tasktoken: string },
   model: string,
   waitedSeconds: number,
+  piiLevel?: PiiLevel,
 ): ToolResult {
-  const reference = { taskid: task.taskid, tasktoken: task.tasktoken, model };
+  const reference = { taskid: task.taskid, tasktoken: task.tasktoken, model, ...(piiLevel ? { piiLevel } : {}) };
   if (followed.kind === 'done') {
     return {
       content: createTaskContent(formatTaskResult(followed.task), followed.task),
@@ -359,6 +370,7 @@ export function registerRunModel(
         params: z.record(z.string(), z.unknown()).describe('Model-specific parameters as key-value pairs. Use get_model_schema to discover available parameters. Pass json and json-array parameters as structured JSON values in this same object. File parameters take public URLs, no upload needed: one URL for fileinput, an array of URLs for combinefileinput, and for multifileinput the URLs comma-separated in its matching ...UrlMultiple field. A parameter you leave out gets the default get_model_schema shows for it. A run fills nothing for the ones it marks as samples (file fields, ids that contain "input", the prompt and the LLM chat fields), picks a random seed, and refuses a required parameter that is missing. To continue a chat, send the same session_id with the next prompt, without previousTaskToken. A turn that ended with tool calls is continued with previousTaskToken, toolOutputs rows (call_id and output) and the same session_id, as its nextAction shows.'),
         wait: z.boolean().default(true).describe('If true, poll until completion and return the result. If false, return the task identifiers immediately.'),
         timeout_seconds: z.number().int().min(10).max(MAX_WAIT_SECONDS).default(45).describe(`Maximum seconds to wait when wait=true (up to ${MAX_WAIT_SECONDS}), counted from the start of the call. The 45-second default is safe for clients with a 60-second tool timeout; wait longer, such as 300 seconds for a video, when the client allows longer tool calls. A task that is still running then continues with wait_for_task.`),
+        pii_protection: z.enum(PII_LEVELS).optional().describe(RUN_PII_DESCRIPTION),
       }, 'Model parameters go inside `params`.'),
       outputSchema: taskResultOutputSchema,
       annotations: {
@@ -368,8 +380,10 @@ export function registerRunModel(
         openWorldHint: true,
       },
     },
-    async ({ model, params, wait, timeout_seconds }, extra) => {
+    async ({ model, params, wait, timeout_seconds, pii_protection }, extra) => {
       const startedAt = Date.now();
+      // PII Protection goes with the run's parameters, so a run with it and one without are two runs to the ledger.
+      const runParams = pii_protection === undefined ? params : { ...params, piiprotection: pii_protection };
       // The slug is checked before anything is sent, so any error the run call
       // throws afterwards came once the request had gone out.
       const [owner, ...rest] = model.split('/');
@@ -392,7 +406,7 @@ export function registerRunModel(
       const identity = typeof client.identity === 'string' ? client.identity : undefined;
       // The same key goes to Wiro with the run request, so the run is
       // remembered where every server process reads it.
-      const sharedKey = identity ? runKey(identity, model, params) : undefined;
+      const sharedKey = identity ? runKey(identity, model, runParams) : undefined;
       const key = sharedKey ?? `call:${crypto.randomUUID()}`;
 
       let match = sharedKey ? ledger.find(key, timing, startedAt) : undefined;
@@ -414,7 +428,7 @@ export function registerRunModel(
           match = undefined;
           record = reused ?? ledger.start(key, () => client.runModel(
             model,
-            params,
+            runParams,
             undefined,
             sharedKey ? { runKey: sharedKey } : undefined,
           ));
@@ -448,15 +462,18 @@ export function registerRunModel(
             : settled.ok && settled.result.runkeyreused === true
               ? Math.max(0, Number(settled.result.runkeyage) || 0) * 1000
               : undefined;
-          const finish = (result: ToolResult): ToolResult => (continuedAgeMs === undefined
-            ? result
-            : withReuseNote(result, continuedAgeMs));
+          // What PII Protection did, from Wiro's answer to the run request.
+          const piiNote = settled.ok ? piiProtectionNote(settled.result, 'model') : undefined;
+          const finish = (answer: ToolResult): ToolResult => {
+            const result = piiNote ? withClosingNote(answer, piiNote) : answer;
+            return continuedAgeMs === undefined ? result : withReuseNote(result, continuedAgeMs);
+          };
 
           if (!wait) {
             outcome = 'answered';
             return finish({
               content: [{ type: 'text', text: formatTaskSubmitted(task.taskid ?? '', task.tasktoken) }],
-              structuredContent: toPendingTaskResult({ ...task, model }),
+              structuredContent: toPendingTaskResult({ ...task, model, ...(pii_protection ? { piiLevel: pii_protection } : {}) }),
             });
           }
 
@@ -470,7 +487,7 @@ export function registerRunModel(
             continue;
           }
           outcome = 'answered';
-          return finish(followedResult(followed, task, model, waitedSeconds()));
+          return finish(followedResult(followed, task, model, waitedSeconds(), pii_protection));
         }
       } catch (error) {
         // Only an abort ends up here; the SDK sends no answer for a cancelled call.

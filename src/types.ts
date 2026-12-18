@@ -30,6 +30,16 @@ export interface RunModelResult {
   runkeyage?: number;
   /** With a run key: the same request is still creating its task, so this one started nothing. */
   runkeybusy?: boolean;
+  /** PII Protection's level for the run, when one above off applied: its text reached the model masked. */
+  piiprotection?: 'off' | 'ai' | 'client' | 'live';
+  /** With `piiprotection`: how many placeholders the run's text holds. */
+  piimasked?: number;
+  /** With `piiprotection`: set when the check read only part of a long text, and says how much. */
+  piiwarning?: string;
+  /** At client and live: what Wiro masked, with each value, given once (Wiro keeps none). */
+  piiadded?: Array<{ placeholder: string; kind: string; value: string }>;
+  /** At client and live: the name each placeholder of the request's piinew got. */
+  piinames?: Record<string, string>;
 }
 
 export type TaskFinishReason =
@@ -122,6 +132,9 @@ export interface Task {
   modeldescription?: string;
   modelslugowner?: string;
   modelslugproject?: string;
+  /** The level a task's run took PII Protection at ("ai", "client" or "live"; true on a task stored before the level
+   * was kept): its turn is continued with it again. */
+  piiprotection?: boolean | 'ai' | 'client' | 'live';
 }
 
 export interface TaskDetailResponse {

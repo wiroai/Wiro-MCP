@@ -16,6 +16,7 @@ import {
   taskStatusText,
 } from '../utils/format.js';
 import { keyAccessRefusal } from '../utils/key-access.js';
+import { PII_LEVELS, WAIT_PII_DESCRIPTION } from '../utils/pii.js';
 import { MAX_WAIT_SECONDS } from '../utils/poll.js';
 import {
   createTaskContent,
@@ -41,6 +42,7 @@ export function registerWaitForTask(server: McpServer, client: WiroClient): void
         taskid: z.string().optional().describe('The task ID (alternative to tasktoken).'),
         timeout_seconds: z.number().int().min(10).max(MAX_WAIT_SECONDS).default(45)
           .describe(`Maximum seconds to wait (up to ${MAX_WAIT_SECONDS}). The 45-second default is safe for clients with a 60-second tool timeout; wait longer when the client allows longer tool calls.`),
+        pii_protection: z.enum(PII_LEVELS).optional().describe(WAIT_PII_DESCRIPTION),
       }),
       outputSchema: taskResultOutputSchema,
       annotations: {
@@ -50,7 +52,8 @@ export function registerWaitForTask(server: McpServer, client: WiroClient): void
         openWorldHint: true,
       },
     },
-    async ({ tasktoken, taskid, timeout_seconds }, extra) => {
+    async ({ tasktoken, taskid, timeout_seconds, pii_protection }, extra) => {
+      const piiLevel = pii_protection ? { piiLevel: pii_protection } : {};
       if (!tasktoken && !taskid) {
         return {
           content: [{
@@ -115,6 +118,7 @@ export function registerWaitForTask(server: McpServer, client: WiroClient): void
               taskid,
               tasktoken,
               reason,
+              ...piiLevel,
             }),
           };
         }
@@ -124,6 +128,7 @@ export function registerWaitForTask(server: McpServer, client: WiroClient): void
           structuredContent: toStructuredTaskResult(task, {
             taskid,
             tasktoken,
+            ...piiLevel,
           }),
         };
       } catch (error) {
@@ -140,10 +145,11 @@ export function registerWaitForTask(server: McpServer, client: WiroClient): void
               }),
             }],
             structuredContent: lastTask
-              ? toStructuredTaskResult(lastTask, { taskid, tasktoken })
+              ? toStructuredTaskResult(lastTask, { taskid, tasktoken, ...piiLevel })
               : toPendingTaskResult({
                 taskid,
                 tasktoken,
+                ...piiLevel,
               }),
           };
         }

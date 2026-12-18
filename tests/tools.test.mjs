@@ -1430,7 +1430,7 @@ test('the task tools refuse an unknown argument, name the right one and run noth
       ['kill_task', { task_id: '5405407' }, /`task_id` \(use `taskid`\)/],
       ['list_tasks', { offset: 20 }, /`offset` \(use `start`\)/],
       ['list_tasks', { search: 'flux' }, /`search`\. This tool takes `start`, `limit`, `model`/],
-      ['run_model', { model: 'owner/model', params: {}, prompt: 'a cat' }, /`prompt`\. This tool takes `model`, `params`, `wait`, `timeout_seconds`\. Nothing was run\. Model parameters go inside `params`\./],
+      ['run_model', { model: 'owner/model', params: {}, prompt: 'a cat' }, /`prompt`\. This tool takes `model`, `params`, `wait`, `timeout_seconds`, `pii_protection`\. Nothing was run\. Model parameters go inside `params`\./],
       ['run_model', { model: 'owner/model', parameters: {}, params: {} }, /`parameters` \(use `params`\)/],
     ];
     for (const [name, args, expected] of cases) {
