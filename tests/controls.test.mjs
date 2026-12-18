@@ -217,9 +217,12 @@ test('get_controls shows each limit with what is left, each rule in plain words,
     assert.equal(data.modelAccessRules[1].summary, 'Only Image Generation and openai/gpt-6-2-astra, except model 202, no longer on Wiro');
     assert.deepEqual(data.modelAccessRules[1].models[1], { id: '202', model: null, access: 'block' });
     assert.equal(data.categories.length, 7);
-    assert.deepEqual(data.surfaces.map(entry => entry.surface), ['web', 'api', 'mcp', 'llm-gateway', 'extension', 'agent', 'studio', 'workflow-agent', 'workflow']);
+    assert.deepEqual(data.surfaces.map(entry => entry.surface), ['web', 'api', 'mcp', 'llm-gateway', 'extension', 'apps', 'agent', 'studio', 'workflow-agent', 'workflow']);
     assert.deepEqual(data.surfaces.find(entry => entry.surface === 'studio'), {
       surface: 'studio', label: 'Studio', description: 'messages to Studio and the models it runs for a person, whichever way they come in',
+    });
+    assert.deepEqual(data.surfaces.find(entry => entry.surface === 'apps'), {
+      surface: 'apps', label: 'Wiro\'s apps', description: 'Wiro\'s own apps, such as Wiro Translate',
     });
     assert.equal(data.surfaces.find(entry => entry.surface === 'web').description, 'the Wiro dashboard');
     assert.equal(data.surfaces.find(entry => entry.surface === 'api').description, 'calls with an API key');
@@ -250,8 +253,9 @@ test('get_controls lists the spending by way in, member, key and agent, and the 
         surfaces: [
           { surface: 'web', label: 'the dashboard', spentusd: 300.1 },
           { surface: 'api', label: 'the API', spentusd: 100 },
-          { surface: 'mcp', label: 'MCP', spentusd: 12.2 },
+          { surface: 'mcp', label: 'MCP', spentusd: 10.7 },
           { surface: 'llm-gateway', label: 'the LLM gateway', spentusd: 0 },
+          { surface: 'apps', label: 'Wiro\'s apps', spentusd: 1.5 },
           { surface: 'studio', label: 'Studio', spentusd: 5 },
           { surface: 'workflow', label: 'workflows', spentusd: 2.5 },
           { surface: 'nonsense', label: 'x', spentusd: 9 },
@@ -272,7 +276,7 @@ test('get_controls lists the spending by way in, member, key and agent, and the 
       'No Model Access rules: every model can run.',
       '### Spending this month (since November 1, 2026 at 00:00 UTC)',
       '**Total:** $419.80',
-      '- By way in: the dashboard (`web`) $300.10, the API (`api`) $100.00, MCP (`mcp`) $12.20, Studio (`studio`) $5.00, workflows (`workflow`) $2.50',
+      '- By way in: the dashboard (`web`) $300.10, the API (`api`) $100.00, MCP (`mcp`) $10.70, Studio (`studio`) $5.00, workflows (`workflow`) $2.50, Wiro\'s apps (`apps`) $1.50',
       '- By team member: `Jane Doe` $200.00',
       '- By API key: `Production` (id `48211`), this connection\'s key $100.00',
       '- By agent: `Sales Bot` $10.00',
@@ -281,8 +285,8 @@ test('get_controls lists the spending by way in, member, key and agent, and the 
     ]) assert.ok(lines.includes(line), `missing line: ${line}\n\n${textOf(result)}`);
     const { usage, members } = result.structuredContent;
     assert.equal(usage.totalUsd, 419.8);
-    // Studio's and workflows' spending stays in the breakdown; a surface Wiro does not name is left out.
-    assert.deepEqual(usage.surfaces.map(row => row.surface), ['web', 'api', 'mcp', 'llm-gateway', 'studio', 'workflow']);
+    // The spending of Wiro's apps, Studio and workflows stays in the breakdown; a surface Wiro does not name is left out.
+    assert.deepEqual(usage.surfaces.map(row => row.surface), ['web', 'api', 'mcp', 'llm-gateway', 'apps', 'studio', 'workflow']);
     assert.deepEqual(usage.projects, [{ projectId: '48211', name: 'Production', thisConnection: true, spentUsd: 100 }]);
     assert.deepEqual(members, [{ useruuid: JANE, name: 'Jane Doe', role: 'member' }]);
     // The members' e-mail addresses stay out of the answer.
@@ -582,6 +586,13 @@ test('check_model_access checks a way in that comes with a key with this connect
     assert.ok(linesOf(studio).includes('**Run checked:** a run through surface `studio` (messages to Studio and the models it runs for a person, whichever way they come in), with this connection\'s API key (project id `48211`)'), textOf(studio));
     assert.equal(studio.structuredContent.context.surface, 'studio');
 
+    // A run through one of Wiro's apps comes with a key too: left out, this connection's.
+    const apps = await client.callTool({ name: 'check_model_access', arguments: { model: 'openai/gpt-6-2-astra', surface: 'apps' } });
+    assert.notEqual(apps.isError, true, textOf(apps));
+    assert.deepEqual(fake.calls.at(-1).body, { model: 'openai/gpt-6-2-astra', surface: 'apps', project: '48211' });
+    assert.ok(linesOf(apps).includes('**Run checked:** a run through surface `apps` (Wiro\'s own apps, such as Wiro Translate), with this connection\'s API key (project id `48211`)'), textOf(apps));
+    assert.deepEqual(apps.structuredContent.context, { surface: 'apps', project: { id: '48211', thisConnection: true }, thisConnection: false });
+
     // A workflow run through this connection comes with its key; a member's, as from the dashboard, with none.
     await client.callTool({ name: 'check_model_access', arguments: { model: 'openai/gpt-6-2-astra', surface: 'workflow' } });
     assert.deepEqual(fake.calls.at(-1).body, { model: 'openai/gpt-6-2-astra', surface: 'workflow', project: '48211' });
@@ -817,7 +828,7 @@ test('manage_spend_limit refuses an amount under a cent and arguments that do no
       [{ action: 'remove', scope: 'account', amount_usd: 5 }, 'remove takes no amount_usd or alert_percent. Nothing was changed.'],
       [{ action: 'set', amount_usd: 5 }, 'Name the limit: scope with its target (member, project, surface or agent), or limit_guid from get_controls. Nothing was changed.'],
       [{ action: 'set', scope: 'account', member: JANE, amount_usd: 5 }, 'Scope account covers the whole wallet and takes no `member`. For one member, use scope member. Nothing was changed.'],
-      [{ action: 'set', scope: 'surface', amount_usd: 5 }, 'Scope surface needs `surface`: one of web, api, mcp, llm-gateway, extension, agent, studio, workflow-agent, workflow. Nothing was changed.'],
+      [{ action: 'set', scope: 'surface', amount_usd: 5 }, 'Scope surface needs `surface`: one of web, api, mcp, llm-gateway, extension, apps, agent, studio, workflow-agent, workflow. Nothing was changed.'],
       [{ action: 'set', scope: 'project', agent: AGENT, amount_usd: 5 }, '`agent` goes with scope agent, and this call has scope project: name its target with `project`. Nothing was changed.'],
     ];
     for (const [args, message] of cases) {
@@ -1517,11 +1528,12 @@ test('the controls playbook teaches the rules, the roles, the surfaces and the r
     /cannot change any of them: not the whole team's, not their own member limit, and not the limits and rules of the keys and agents they created or deployed/,
     /A deployed agent can never change controls, not even its own\./,
     /`api`: calls with an API key\.\n/,
-    /`mcp`: this MCP server, hosted at mcp\.wiro\.ai or run yourself, with the apps connected to it\. A local install names itself to Wiro, so its runs count as `mcp`, not `api`\./,
+    /`mcp`: this MCP server, hosted at mcp\.wiro\.ai or run yourself, with the apps connected to it, other than Wiro's own\. A local install names itself to Wiro, so its runs count as `mcp`, not `api`\./,
+    /`extension`: the Wiro browser extensions\.\n {2}- `apps`: Wiro's own apps, such as Wiro Translate\.\n {2}- `agent`:/,
     /`studio`: Studio: the messages sent to it and the models it runs for a person, whichever way they come in/,
     /`workflow-agent`: the Workflow Agent: the messages sent to it/,
     /`workflow`: workflow runs and resumes and every step they run/,
-    /A limit or a rule on `web`, `api` or `mcp` does not cover the work of `studio`, `workflow-agent` or `workflow`\./,
+    /A limit or a rule on `web`, `api` or `mcp` does not cover the work of `apps`, `studio`, `workflow-agent` or `workflow`\./,
     /the turn's project \(the API key the message came with, or the workspace's Studio project for a message sent on wiro\.ai\) and the `studio` or `workflow-agent` surface/,
     /The period is `month` or `day`, in UTC\./,
     /Every limit and every rule that applies to a run must allow it/,

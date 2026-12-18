@@ -737,14 +737,15 @@ Each limit and each rule covers one scope:
 - \`surface\`: one way in, wherever the key or the person comes from. Work that fits more than one counts on the first that matches: who does it (Studio, the Workflow Agent or a deployed agent), then a workflow run, then the client, then the API key or the dashboard:
   - \`web\`: the Wiro dashboard.
   - \`api\`: calls with an API key.
-  - \`mcp\`: this MCP server, hosted at mcp.wiro.ai or run yourself, with the apps connected to it. A local install names itself to Wiro, so its runs count as \`mcp\`, not \`api\`.
+  - \`mcp\`: this MCP server, hosted at mcp.wiro.ai or run yourself, with the apps connected to it, other than Wiro's own. A local install names itself to Wiro, so its runs count as \`mcp\`, not \`api\`.
   - \`llm-gateway\`: the OpenAI and Anthropic compatible LLM gateway.
   - \`extension\`: the Wiro browser extensions.
+  - \`apps\`: Wiro's own apps, such as Wiro Translate.
   - \`agent\`: what deployed agents do on their own: the runs they start and their chat model. Its spend limits also count their AI usage that the Wiro balance pays and their plan charges, renewals included.
   - \`studio\`: Studio: the messages sent to it and the models it runs for a person, whichever way they come in, this server included.
   - \`workflow-agent\`: the Workflow Agent: the messages sent to it, whichever way they come in.
   - \`workflow\`: workflow runs and resumes and every step they run, also when this server starts them. A workflow that a deployed agent, Studio or the Workflow Agent starts keeps that surface instead.
-  - A limit or a rule on \`web\`, \`api\` or \`mcp\` does not cover the work of \`studio\`, \`workflow-agent\` or \`workflow\`.
+  - A limit or a rule on \`web\`, \`api\` or \`mcp\` does not cover the work of \`apps\`, \`studio\`, \`workflow-agent\` or \`workflow\`.
 - \`agent\`: one deployed agent, by name or guid. It covers the models the agent runs through Wiro, the chat model it answers with and its built-in voice: transcribing the voice notes it gets and speaking its voice replies, which count as Audio & Speech. Its own rule, the whole account's rule and the \`agent\` surface's rule all cover its chat model; member and API key rules do not. Only the agent's own rule covers its voice. Its spend limit counts all its AI usage, what its plan includes as well as what the Wiro balance pays, and the model runs it starts.
 
 Studio and the Workflow Agent are not agents of the workspace. Their chat model and the models they run for a person are checked like that person's own runs, against the controls of the whole wallet, the member, the turn's project (the API key the message came with, or the workspace's Studio project for a message sent on wiro.ai) and the \`studio\` or \`workflow-agent\` surface, and the cost of their chat counts toward the spend limits. Their chat model is an LLM & Chat model: a rule that blocks LLM & Chat blocks it unless it allows that model by name, and a rule that lets only some models run blocks it unless it allows LLM & Chat or that model. A message whose chat model is blocked, the default one included when the message names none, is refused with error code 92 before anything is sent, and the refusal lists the chat models the rules allow. The Workflow Agent runs only its chat model.

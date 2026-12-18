@@ -36,7 +36,7 @@ import { canonicalStringify } from './workflow-artifacts.js';
 export const CONTROL_SCOPES = ['account', 'member', 'project', 'surface', 'agent'] as const;
 export type ControlScope = typeof CONTROL_SCOPES[number];
 
-export const SURFACES = ['web', 'api', 'mcp', 'llm-gateway', 'extension', 'agent', 'studio', 'workflow-agent', 'workflow'] as const;
+export const SURFACES = ['web', 'api', 'mcp', 'llm-gateway', 'extension', 'apps', 'agent', 'studio', 'workflow-agent', 'workflow'] as const;
 export type Surface = typeof SURFACES[number];
 
 export const PERIODS = ['month', 'day'] as const;
@@ -66,6 +66,7 @@ export const SURFACE_LABELS: Record<Surface, string> = {
   mcp: 'MCP',
   'llm-gateway': 'the LLM gateway',
   extension: 'the browser extensions',
+  apps: 'Wiro\'s apps',
   agent: 'agents',
   studio: 'Studio',
   'workflow-agent': 'the Workflow Agent',
@@ -83,6 +84,7 @@ export const SURFACE_DESCRIPTIONS: Record<Surface, string> = {
   mcp: 'the hosted MCP server at mcp.wiro.ai, and this server when you run it yourself',
   'llm-gateway': 'the OpenAI and Anthropic compatible LLM gateway',
   extension: 'the Wiro browser extensions',
+  apps: 'Wiro\'s own apps, such as Wiro Translate',
   agent: 'deployed agents\' own runs',
   studio: 'messages to Studio and the models it runs for a person, whichever way they come in',
   'workflow-agent': 'messages to the Workflow Agent, whichever way they come in',
