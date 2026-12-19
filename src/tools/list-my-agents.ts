@@ -32,8 +32,9 @@ export function registerListMyAgents(server: McpServer, client: WiroClient): voi
         + 'lists the team\'s agents, a personal project the personal ones). Each row shows the status, '
         + 'the plan, its included AI usage in USD for the plan period, renewal to renewal (what the plan '
         + 'includes and what is left, then the Wiro balance that pays after it, and whether the agent is '
-        + 'paused), what it spent this month and when it last did '
-        + 'anything, and marks an agent waiting in setup (status 6). An agent in '
+        + 'paused), what it spent this month, when it last did '
+        + 'anything and the connectors chosen when it was built (choosing connects nothing: get_my_agent shows which '
+        + 'are connected), and marks an agent waiting in setup (status 6). An agent in '
         + 'another status can still miss a required credential. get_my_agent with an agent_guid gives the '
         + 'full state, including which credentials are missing, so read it before you say that an agent\'s '
         + 'setup is done.',
@@ -90,7 +91,8 @@ export function registerListMyAgents(server: McpServer, client: WiroClient): voi
             `- ${agentTitleSpan(agent.title)} (\`${agent.guid}\`): ${describeAgentStatus(agent.status)}${agent.setupRequired ? ', setup required' : ''}; `
             + `${planSummaryText(agent)}; ${aiUsageShortText(agent.usage)}; ${agent.spend ? `spent ${formatUsd(agent.spend.totalUsd)} this month; ` : ''}`
             + `${formatSubscriptionLine(agent.subscription, plainMember, agent.usage.renewalDue)}`
-            + `${agent.lastActivityAt ? `; last activity ${agent.lastActivityAt}` : ''}`,
+            + `${agent.lastActivityAt ? `; last activity ${agent.lastActivityAt}` : ''}`
+            + `${agent.chosenConnectors?.length ? `; connectors chosen at build: ${agent.chosenConnectors.join(', ')}` : ''}`,
           );
         }
         if (nextStart !== null) lines.push('', `More agents may exist: call list_my_agents with start ${nextStart}.`);

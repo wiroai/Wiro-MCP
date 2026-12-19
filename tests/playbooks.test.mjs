@@ -565,7 +565,12 @@ test('the agents playbook says the same as the tools about a Wiro project key, a
 
 test('the playbooks say what a deploy quote holds and how to read wallet rows', () => {
   const { agents, billing } = PLAYBOOKS;
-  assert.match(agents, /The quote gives the amount charged now, the AI usage the plan includes each month, the paying Wiro balance with what it holds, the other plans' prices and the connectors a template suggests or a custom build's skills work with\./);
+  assert.match(agents, /The quote gives the amount charged now, the AI usage the plan includes each month, the paying Wiro balance with what it holds, the other plans' prices, the connectors chosen and the ones a template suggests or a custom build's skills work with\./);
+  // Connectors chosen at the deploy: kept on the agent, connected after it, never called connected.
+  assert.match(agents, /Connectors the user wants for the agent go in `connectors`, by slug from `list_agent_connectors` \(such as `\["gmail", "notion"\]`\), as the build page on wiro\.ai picks them: choosing connects nothing and asks for no key/);
+  assert.match(agents, /A slug the catalog does not offer, or a chat channel such as telegram, is refused before the quote\./);
+  assert.match(agents, /Never say a chosen connector is connected or working until `get_my_agent` shows its connection\./);
+  assert.match(agents, /the connectors chosen when the agent was built \(`chosenConnectors`\) and the ones with no connection yet: that is not a fault/);
   assert.match(agents, /In a team workspace the agent starts with collaborative chats, which every team member sees, and the quote says so: tell the user\. `update_agent` \(`team_session_mode`\) changes that after the deploy\./);
   assert.match(agents, /- Extra credit packs are retired: `buy_credits` says so and charges nothing\./);
   assert.match(agents, /A required credential field cannot be left empty, but saving a new value replaces the old one\./);

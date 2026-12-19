@@ -5,6 +5,7 @@ import { errorResult } from '../utils/api.js';
 import { customSkillEntries, pausedSkillTitles, resolveExistingCustomSkillKey, setupStillMissingNote } from '../utils/agent-config.js';
 import {
   accountsText,
+  connectionOf,
   connectionSchema,
   connectionStateText,
   connectorLabel,
@@ -29,17 +30,32 @@ import {
 import { isPlainTeamMember } from '../utils/workspace.js';
 import { nextActionSchema, strictInput } from './schemas.js';
 
-/** The agent's connectors as a section of the text. */
-function connectorLines(connections: AgentConnection[] | null): string[] {
-  if (!connections) return ['', '### Connectors', '', 'The connectors could not be read; list_agent_connectors with agent_guid lists them.'];
+/**
+ * The connectors chosen when the agent was built, and the ones with no connection yet when the connections were read.
+ * A chosen connector with no connection is not a fault: choosing connects nothing.
+ */
+function chosenConnectorsLine(chosen: readonly string[] | undefined, connections: AgentConnection[] | null): string[] {
+  if (!chosen?.length) return [];
+  const slugs = chosen.map(slug => `\`${slug}\``).join(', ');
+  if (!connections) return ['', `Chosen when it was built: ${slugs}. Choosing connects nothing; connect_agent_connector connects each one.`];
+  const open = chosen.filter(slug => !connectionOf(connections, slug));
+  if (open.length === 0) return ['', `Chosen when it was built: ${slugs}, each one listed above.`];
+  return ['', `Chosen when it was built: ${slugs}. Choosing connects nothing, and these have no connection yet: `
+    + `${open.map(slug => `\`${slug}\``).join(', ')}. connect_agent_connector connects each one, and list_agent_connectors with a slug shows what the user provides.`];
+}
+
+/** The agent's connectors as a section of the text, then the ones chosen when it was built. */
+function connectorLines(connections: AgentConnection[] | null, chosen?: readonly string[]): string[] {
+  const chosenLine = chosenConnectorsLine(chosen, connections);
+  if (!connections) return ['', '### Connectors', '', 'The connectors could not be read; list_agent_connectors with agent_guid lists them.', ...chosenLine];
   if (connections.length === 0) {
-    return ['', '### Connectors', '', 'None connected. list_agent_connectors lists the outside services it can connect.'];
+    return ['', '### Connectors', '', 'None connected. list_agent_connectors lists the outside services it can connect.', ...chosenLine];
   }
   return ['', '### Connectors', '', ...connections.map((connection) => {
     const accounts = accountsText(connection);
     const since = connection.status === 'connected' && connection.connectedAt ? ` since ${connection.connectedAt}` : '';
     return `- ${connectorLabel(connection)}: ${connectionStateText(connection)}${since}${accounts ? `; ${accounts}` : ''}`;
-  })];
+  }), ...chosenLine];
 }
 
 const entrySchema = z.object({
@@ -61,8 +77,9 @@ export function registerGetMyAgent(server: McpServer, client: WiroClient): void 
       description: 'Read the full state of one deployed agent: status (number and label), plan (Starter, Pro or Max) '
         + 'with any move set for its next renewal, the plans and their prices, its included AI usage in USD for the plan period, renewal to renewal (what the plan includes, used and left, then the Wiro balance that pays after it, and whether it is paused and why), what it spent this month, what that balance can pay a plan with (planBalanceUsd: deposits, store revenue and coupons that can pay a plan; a coupon limited to models does not count), when it last did anything, time zone, setup from chat (chatSetup), skills, chat channels, model settings with the rates of the models it can switch to, '
         + 'scheduled tasks and custom instructions (a long text is shortened; entry adds one entry\'s whole text), the '
-        + 'state of each credential, and its connectors with their state (connected, a sign-in started, needs a new '
-        + 'sign-in, failed) and the accounts chosen. Values are never returned, only whether each one is filled, '
+        + 'state of each credential, its connectors with their state (connected, a sign-in started, needs a new '
+        + 'sign-in, failed) and the accounts chosen, and the connectors chosen when it was built (chosenConnectors) '
+        + 'with the ones not connected yet: choosing connects nothing. Values are never returned, only whether each one is filled, '
         + 'connected or missing. With wait_seconds it keeps reading until the agent is no longer stopping, '
         + 'queued or starting; when the wait runs out, follow the returned nextAction instead of repeating '
         + 'the action that started it. Statuses: 0 stopped, 1 stopping (also during a restart, '
@@ -149,7 +166,7 @@ export function registerGetMyAgent(server: McpServer, client: WiroClient): void 
           content: [{
             type: 'text' as const,
             text: [
-              formatAgentDetail(agent, plainMember, titles, connectorLines(connections)),
+              formatAgentDetail(agent, plainMember, titles, connectorLines(connections, agent.chosenConnectors)),
               ...(full ? [
                 '',
                 `### \`${full.key}\` in full`,
