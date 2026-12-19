@@ -42,8 +42,36 @@ function settingsText(inputs: ModelPriceChangeRow['inputs']): string {
   }).join(', ');
 }
 
-function money(value: number | undefined): string {
-  return typeof value === 'number' && Number.isFinite(value) ? `$${formatPrice(value)}` : '?';
+// formatPrice's 6 decimals suit a price per run, but a price change can be a fraction of a micro-dollar: a price per
+// token is about $0.000001, and Wiro keeps a new unit price to 4 significant digits. With 6 decimals two such prices
+// read the same, or one reads $0. So a line's two prices take the decimals that show 4 significant digits of each,
+// and more while the two still read the same, up to 12: priceLines counts prices closer than 1e-12 as unchanged.
+const MIN_DECIMALS = 6;
+const MAX_DECIMALS = 12;
+
+function isPrice(value: number | undefined): value is number {
+  return typeof value === 'number' && Number.isFinite(value);
+}
+
+/** The decimals that show a price's first 4 significant digits: 6 from $0.001 up, more below it. */
+function decimalsFor(value: number): number {
+  if (value === 0) return MIN_DECIMALS;
+  return Math.min(MAX_DECIMALS, Math.max(MIN_DECIMALS, 3 - Math.floor(Math.log10(Math.abs(value)))));
+}
+
+/** "$0.36", "$0.0000025": at most `decimals` decimals, no trailing zeros and no exponent; "?" when there is no price. */
+function money(value: number | undefined, decimals: number): string {
+  return isPrice(value) ? `$${value.toFixed(decimals).replace(/0+$/, '').replace(/\.$/, '')}` : '?';
+}
+
+/** "$0.0000025 → $0.000003": a price before and after, with decimals enough that two different prices read apart. */
+function moneyChange(from: number | undefined, to: number | undefined): string {
+  const prices = [from, to].filter(isPrice);
+  let decimals = Math.max(MIN_DECIMALS, ...prices.map(decimalsFor));
+  while (prices.length === 2 && decimals < MAX_DECIMALS && prices[0].toFixed(decimals) === prices[1].toFixed(decimals)) {
+    decimals += 1;
+  }
+  return `${money(from, decimals)} → ${money(to, decimals)}`;
 }
 
 /** "+20%", "-10%"; "" when the prices were set one by one. */
@@ -67,7 +95,7 @@ function priceLines(row: ModelPriceChangeRow): string[] {
     const to = row.to?.[field];
     if (from === undefined && to === undefined) continue;
     if (from !== undefined && to !== undefined && Math.abs(from - to) < 1e-12) continue;
-    lines.push(`${lead}${money(from)} → ${money(to)}${words ? ` ${words}` : ''}`);
+    lines.push(`${lead}${moneyChange(from, to)}${words ? ` ${words}` : ''}`);
   }
   return lines;
 }

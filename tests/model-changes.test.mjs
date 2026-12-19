@@ -115,6 +115,44 @@ test('it lists upcoming changes, retirements with their successor, and recent ch
   });
 });
 
+test('a price of a fraction of a cent keeps the digits that tell its before and after apart', async () => {
+  const tokens = { modelid: '1777', title: 'Token Model', slugowner: 'google', slugproject: 'token-model', cleanslugowner: 'google', cleanslugproject: 'token-model' };
+  const answer = {
+    result: true,
+    errors: [],
+    retiring: [],
+    pricechanges: [
+      {
+        ...tokens, id: '60', effectivetime: AT, status: 'scheduled', percent: null, direction: 'increase',
+        prices: [
+          { inputs: { tier: 'a' }, priceMethod: 'per-total-token', from: { price: 0.0000025 }, to: { price: 0.000003 } },
+          { inputs: { tier: 'b' }, priceMethod: 'per-total-token', from: { price: 0.0000015 }, to: { price: 0.0000018 } },
+          { inputs: { tier: 'c' }, priceMethod: 'per-total-token', from: { price: 3e-7 }, to: { price: 3.6e-7 } },
+          { inputs: { tier: 'd' }, priceMethod: 'per-total-token', from: { price: 0.0000123456 }, to: { price: 0.00001235 } },
+          { inputs: { tier: 'e' }, priceMethod: 'per-total-token', from: { price: 0.00001 }, to: { price: 0.0000098 } },
+        ],
+      },
+      {
+        ...llm, id: '61', effectivetime: AT + DAY, status: 'scheduled', percent: 15, direction: 'increase',
+        prices: [{ inputs: {}, priceMethod: 'per-run-second', from: { price: 0.000585 }, to: { price: 0.0006727 } }],
+      },
+    ],
+  };
+  await withClient({ modelChanges: async () => answer }, async client => {
+    const result = await client.callTool({ name: 'list_model_changes', arguments: {} });
+    const text = result.content[0].text;
+    assert.ok(text.includes('  - tier a: $0.0000025 → $0.000003 per input and output token'), text);
+    assert.ok(text.includes('  - tier b: $0.0000015 → $0.0000018 per input and output token'), text);
+    assert.ok(text.includes('  - tier c: $0.0000003 → $0.00000036 per input and output token'), text);
+    assert.ok(text.includes('  - tier d: $0.000012346 → $0.00001235 per input and output token'), 'more decimals while the two read the same');
+    assert.ok(text.includes('  - tier e: $0.00001 → $0.0000098 per input and output token'), text);
+    assert.ok(text.includes('  - $0.000585 → $0.0006727 per second of run time'), text);
+    assert.doesNotMatch(text, /\de[-+]\d/, 'no price in exponent notation');
+    assert.doesNotMatch(text, /\$0 /, 'no price of a fraction of a cent reads $0');
+    assert.equal(result.structuredContent.priceChanges[0].prices[2].to.price, 3.6e-7, 'the structured prices are the numbers themselves');
+  });
+});
+
 test('model narrows the list to one model, by its owner/model in any case', async () => {
   await withClient({ modelChanges: async () => ANSWER }, async client => {
     const one = await client.callTool({ name: 'list_model_changes', arguments: { model: 'Alibaba/Qwen-4-35B-A3B' } });
