@@ -1707,6 +1707,8 @@ const PRE_CHARGE_REFUSALS: RegExp[] = [
   /mutually exclusive|agent terms acceptance|customskills must be|skill key may only contain/i,
   /^unknown skill: /i,
   /is not in the skill registry\./i,
+  // Connectors chosen at a deploy: Wiro refuses a list it cannot keep before it writes or charges anything.
+  /^unknown connector: |^connectors (must be a list of connector slugs|takes at most \d+ connectors)|^the connector catalog could not be read\./i,
   /^the (tier|plan) change could not be saved\./i,
   // Anchored: "The wallet was charged $X, but the plan could not be saved." is a paid outcome.
   /^the plan could not be saved\. nothing was charged; please try again in a minute\./i,

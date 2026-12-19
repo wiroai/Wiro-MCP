@@ -14,12 +14,15 @@ Notable changes to `@wiro-ai/wiro-mcp`. Releases before 2.0.0 are described on t
   price. `model` (owner/model) narrows it to one model. Free; it runs nothing.
 - `WiroClient.modelChanges()` calls `/Tool/Changes`.
 - `deploy_agent` takes `connectors`: outside services to choose for the agent, by slug from `list_agent_connectors`,
-  at most 50, as the Connectors step of the build page on wiro.ai picks them. Choosing connects nothing and asks for
-  no key: the agent keeps them, its Connectors tab lists them first, and `connect_agent_connector` connects each one
-  after the deploy. They are checked against the catalog before the quote, which names them; a slug the catalog does
-  not offer, such as a chat channel, is refused with nothing quoted or charged.
+  at most 50 different ones (a repeated slug counts once), as the Connectors step of the build page on wiro.ai picks
+  them. Choosing connects nothing and asks for no key: the agent keeps them, its Connectors tab lists them first, and
+  `connect_agent_connector` connects each one after the deploy. They are checked against the catalog before the quote,
+  which names them; a slug the catalog does not offer, such as a chat channel, is refused with nothing quoted or
+  charged. If Wiro refuses them at the confirmed deploy, for one the catalog stopped offering after the quote, the
+  result says nothing was created or charged and asks for a new quote without it.
 - `list_my_agents` and `get_my_agent` show the connectors chosen when an agent was built (`chosenConnectors`), and
-  `get_my_agent` names the ones with no connection yet.
+  `get_my_agent` names the ones with no connection yet, and any the catalog no longer offers, which cannot be
+  connected.
 
 ## 2.7.1 (2026-12-19)
 

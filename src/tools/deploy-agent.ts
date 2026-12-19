@@ -418,6 +418,9 @@ function deployedText(
   return lines.join('\n');
 }
 
+// The most connectors a deploy can choose, as Wiro counts them (each once).
+const MAX_CHOSEN_CONNECTORS = 50;
+
 export function registerDeployAgent(server: McpServer, client: WiroClient): void {
   server.registerTool(
     'deploy_agent',
@@ -471,8 +474,8 @@ export function registerDeployAgent(server: McpServer, client: WiroClient): void
           .describe('Optional custom instructions or scheduled tasks added at deployment, or changes to the ones the template comes with. They are checked before the quote.'),
         chat_setup: z.enum(CHAT_SETUP_MODES).optional()
           .describe(`${CHAT_SETUP_DESCRIPTION} Left out, the agent starts with "all". Set it here to deploy an agent for customers with it off from the start; update_agent changes it later.`),
-        connectors: z.array(z.string().min(1).max(30)).max(50).optional()
-          .describe('Optional: connectors to choose for the agent, by slug from list_agent_connectors, such as ["gmail", "notion"], at most 50, as the Connectors step of the build page on wiro.ai picks them. Choosing connects nothing and asks for no key: the agent keeps them, its Connectors tab lists them first, and connect_agent_connector connects each one after the deploy. They are checked against the catalog before the quote. A chat channel such as telegram is not a connector: it is set with credentials.'),
+        connectors: z.array(z.string().min(1).max(30)).optional()
+          .describe('Optional: connectors to choose for the agent, by slug from list_agent_connectors, such as ["gmail", "notion"], at most 50 different ones, as the Connectors step of the build page on wiro.ai picks them. Choosing connects nothing and asks for no key: the agent keeps them, its Connectors tab lists them first, and connect_agent_connector connects each one after the deploy. They are checked against the catalog before the quote. A chat channel such as telegram is not a connector: it is set with credentials.'),
         confirm_charge_usd: z.number().min(0).max(100_000).optional()
           .describe('With confirm: true, the price the user approved, from the quote\'s nextAction (quote.priceUsd). Required to deploy. If a fresh quote no longer matches it, nothing is charged and the new quote is returned.'),
         confirm: z.boolean().default(false)
@@ -548,6 +551,10 @@ export function registerDeployAgent(server: McpServer, client: WiroClient): void
         const malformed = connectorsChosen.filter(slug => !CONNECTOR_SLUG.test(slug));
         if (malformed.length > 0) {
           throw new Error(`Nothing was quoted or deployed: connectors takes catalog slugs such as "gmail", and ${keyList(malformed.map(slug => `"${slug}"`))} ${malformed.length > 1 ? 'are not slugs' : 'is not one'}. list_agent_connectors lists them.`);
+        }
+        // Counted as Wiro counts them: each connector once.
+        if (connectorsChosen.length > MAX_CHOSEN_CONNECTORS) {
+          throw new Error(`Nothing was quoted or deployed: connectors takes at most ${MAX_CHOSEN_CONNECTORS} different connectors, and this list names ${connectorsChosen.length}.`);
         }
         if (connectorsChosen.length > 0) {
           const offered = new Set((await listCatalog(client, {}, extra.signal)).map(connector => connector.slug));
@@ -856,6 +863,10 @@ export function registerDeployAgent(server: McpServer, client: WiroClient): void
           },
         };
       } catch (error) {
+        // A connector chosen at the quote that the catalog no longer offers: Wiro refused it before anything was written.
+        if (error instanceof ApiResultError && /^unknown connector: /i.test(error.message.trim())) {
+          return errorResult(new Error(`${errorText(error)}\n\nNothing was created or charged: the catalog no longer offers the connectors named above. list_agent_connectors lists the ones it offers; ask for a new quote without them.`));
+        }
         if (deploySent && !extra.signal.aborted && outcomeUnknown(error)) {
           return errorResult(new Error(
             `${errorText(error)}\n\nThe deploy request was sent and the answer does not show whether it went through, so the agent may have been created and charged. `
