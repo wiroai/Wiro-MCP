@@ -571,6 +571,7 @@ test('the playbooks say what a deploy quote holds and how to read wallet rows', 
   assert.match(agents, /A slug the catalog does not offer, or a chat channel such as telegram, is refused before the quote\./);
   assert.match(agents, /Never say a chosen connector is connected or working until `get_my_agent` shows its connection\./);
   assert.match(agents, /the connectors chosen when the agent was built \(`chosenConnectors`\) and the ones with no connection yet: that is not a fault/);
+  assert.match(agents, /A chosen one the catalog no longer offers cannot be connected: say so, and do not try to connect it\./);
   assert.match(agents, /In a team workspace the agent starts with collaborative chats, which every team member sees, and the quote says so: tell the user\. `update_agent` \(`team_session_mode`\) changes that after the deploy\./);
   assert.match(agents, /- Extra credit packs are retired: `buy_credits` says so and charges nothing\./);
   assert.match(agents, /A required credential field cannot be left empty, but saving a new value replaces the old one\./);

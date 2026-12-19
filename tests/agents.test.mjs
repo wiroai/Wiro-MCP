@@ -1255,6 +1255,88 @@ test('list_my_agents and get_my_agent show the connectors chosen when the agent 
   });
 });
 
+// Wiro refuses a chosen connector it cannot keep before it writes or charges anything, also at the confirmed deploy.
+test('deploy_agent reads a refused list of chosen connectors at the deploy as refused before the charge', async () => {
+  for (const message of [
+    'Unknown connector: gmail. Choose from the connectors AgentConnector/List lists.',
+    'connectors must be a list of connector slugs.',
+    'connectors takes at most 50 connectors, and this one sent 51.',
+    'The connector catalog could not be read. Try again in a moment.',
+  ]) {
+    const fake = fakeClient({
+      '/Agent/Detail': { result: true, errors: [], agents: [templateRow()] },
+      '/AgentConnector/List': CATALOG_LIST,
+      '/UserAgent/Deploy': { result: false, errors: [{ code: 0, message }] },
+    });
+    await withClient(fake, async client => {
+      const result = await call(client, 'deploy_agent', { template: 'instagram-manager', tier: 'starter', connectors: ['gmail'], confirm_charge_usd: 5, confirm: true });
+      assert.equal(result.isError, true);
+      assert.ok(textOf(result).startsWith(`## Error\n\n${message}`), textOf(result));
+      assert.doesNotMatch(textOf(result), /may have been created|Check list_my_agents/);
+      assert.equal(fake.called('/UserAgent/Deploy').length, 1);
+      if (message.startsWith('Unknown connector')) {
+        assert.match(textOf(result), /Nothing was created or charged: the catalog no longer offers the connectors named above\. list_agent_connectors lists the ones it offers; ask for a new quote without them\.$/);
+      }
+    });
+  }
+});
+
+test('deploy_agent counts the chosen connectors as Wiro does, each once', async () => {
+  const fifty = Array.from({ length: 50 }, (_, index) => `c-${index}`);
+  const catalog = { result: true, errors: [], agentconnectors: fifty.map(slug => ({ slug, title: slug.toUpperCase(), authtype: 'oauth' })) };
+  const fake = fakeClient({ '/Agent/Detail': { result: true, errors: [], agents: [templateRow()] }, '/AgentConnector/List': catalog });
+  await withClient(fake, async client => {
+    const repeated = await call(client, 'deploy_agent', { template: 'instagram-manager', tier: 'pro', connectors: [...fifty, 'c-7'] });
+    assert.notEqual(repeated.isError, true, textOf(repeated));
+    assert.equal(repeated.structuredContent.quote.connectorsChosen.length, 50);
+
+    const many = await call(client, 'deploy_agent', { template: 'instagram-manager', tier: 'pro', connectors: [...fifty, 'c-50'] });
+    assert.equal(many.isError, true);
+    assert.match(textOf(many), /Nothing was quoted or deployed: connectors takes at most 50 different connectors, and this list names 51\./);
+    assert.equal(fake.called('/AgentConnector/List').length, 1);
+  });
+});
+
+test('get_my_agent names a chosen connector the catalog no longer offers as one that cannot be connected', async () => {
+  const connections = { result: true, errors: [], useragentconnectors: [{ slug: 'gmail', title: 'Gmail', status: 'connected' }] };
+  const catalog = { result: true, errors: [], agentconnectors: [{ slug: 'gmail', title: 'Gmail' }, { slug: 'notion', title: 'Notion' }] };
+  const reading = suggested => fakeClient({
+    '/UserAgent/Detail': detailResponse(agentRow({ suggestedconnectors: suggested })),
+    '/UserAgent/ConnectorList': connections,
+    '/AgentConnector/List': catalog,
+  });
+
+  const mixed = reading(['gmail', 'notion', 'old-crm']);
+  await withClient(mixed, async client => {
+    assert.match(textOf(await call(client, 'get_my_agent', { agent_guid: 'ua-1' })), /^Chosen when it was built: `gmail`, `notion`, `old-crm`\. Choosing connects nothing, and these have no connection yet: `notion`\. connect_agent_connector connects each one, and list_agent_connectors with a slug shows what the user provides\. The catalog no longer offers `old-crm`, so it cannot be connected\.$/m);
+    assert.deepEqual(mixed.called('/AgentConnector/List')[0].body, {});
+  });
+
+  const gone = reading(['gmail', 'old-crm', 'reddit']);
+  await withClient(gone, async client => {
+    assert.match(textOf(await call(client, 'get_my_agent', { agent_guid: 'ua-1' })), /^Chosen when it was built: `gmail`, `old-crm`, `reddit`\. The catalog no longer offers `old-crm`, `reddit`, so they cannot be connected\.$/m);
+  });
+
+  // Every chosen one connected: the catalog is not read.
+  const connected = reading(['gmail']);
+  await withClient(connected, async client => {
+    assert.match(textOf(await call(client, 'get_my_agent', { agent_guid: 'ua-1' })), /^Chosen when it was built: `gmail`, each one listed above\.$/m);
+    assert.equal(connected.called('/AgentConnector/List').length, 0);
+  });
+
+  // A catalog that could not be read names them all as left to connect, as before.
+  const unread = fakeClient({
+    '/UserAgent/Detail': detailResponse(agentRow({ suggestedconnectors: ['gmail', 'old-crm'] })),
+    '/UserAgent/ConnectorList': connections,
+    '/AgentConnector/List': { result: false, errors: [{ code: 0, message: 'Try again.' }] },
+  });
+  await withClient(unread, async client => {
+    const text = textOf(await call(client, 'get_my_agent', { agent_guid: 'ua-1' }));
+    assert.match(text, /^Chosen when it was built: `gmail`, `old-crm`\. Choosing connects nothing, and these have no connection yet: `old-crm`\./m);
+    assert.doesNotMatch(text, /no longer offers/);
+  });
+});
+
 test('deploy_agent names Wiro\'s own tasks in the words get_my_agent uses, and the customer\'s as typed', async () => {
   const template = templateRow({
     customskills: [],

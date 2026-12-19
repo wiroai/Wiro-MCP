@@ -9,6 +9,7 @@ import {
   connectionSchema,
   connectionStateText,
   connectorLabel,
+  listCatalog,
   listConnections,
   type AgentConnection,
 } from '../utils/agent-connectors.js';
@@ -30,23 +31,46 @@ import {
 import { isPlainTeamMember } from '../utils/workspace.js';
 import { nextActionSchema, strictInput } from './schemas.js';
 
+const codeList = (slugs: readonly string[]): string => slugs.map(slug => `\`${slug}\``).join(', ');
+
+/** The chosen connectors with no connection, when the connections were read. */
+function unconnectedChosen(chosen: readonly string[] | undefined, connections: AgentConnection[] | null): string[] {
+  return chosen && connections ? chosen.filter(slug => !connectionOf(connections, slug)) : [];
+}
+
 /**
  * The connectors chosen when the agent was built, and the ones with no connection yet when the connections were read.
- * A chosen connector with no connection is not a fault: choosing connects nothing.
+ * A chosen connector with no connection is not a fault: choosing connects nothing. One the catalog no longer offers
+ * (`offered`, when it was read) cannot be connected, so it is not offered for connecting.
  */
-function chosenConnectorsLine(chosen: readonly string[] | undefined, connections: AgentConnection[] | null): string[] {
+function chosenConnectorsLine(
+  chosen: readonly string[] | undefined,
+  connections: AgentConnection[] | null,
+  offered: ReadonlySet<string> | null,
+): string[] {
   if (!chosen?.length) return [];
-  const slugs = chosen.map(slug => `\`${slug}\``).join(', ');
+  const slugs = codeList(chosen);
   if (!connections) return ['', `Chosen when it was built: ${slugs}. Choosing connects nothing; connect_agent_connector connects each one.`];
-  const open = chosen.filter(slug => !connectionOf(connections, slug));
-  if (open.length === 0) return ['', `Chosen when it was built: ${slugs}, each one listed above.`];
-  return ['', `Chosen when it was built: ${slugs}. Choosing connects nothing, and these have no connection yet: `
-    + `${open.map(slug => `\`${slug}\``).join(', ')}. connect_agent_connector connects each one, and list_agent_connectors with a slug shows what the user provides.`];
+  const unconnected = unconnectedChosen(chosen, connections);
+  if (unconnected.length === 0) return ['', `Chosen when it was built: ${slugs}, each one listed above.`];
+  const gone = offered ? unconnected.filter(slug => !offered.has(slug)) : [];
+  const open = unconnected.filter(slug => !gone.includes(slug));
+  return ['', [
+    `Chosen when it was built: ${slugs}.`,
+    ...(open.length > 0
+      ? [`Choosing connects nothing, and these have no connection yet: ${codeList(open)}. connect_agent_connector connects each one, and list_agent_connectors with a slug shows what the user provides.`]
+      : []),
+    ...(gone.length > 0 ? [`The catalog no longer offers ${codeList(gone)}, so ${gone.length > 1 ? 'they' : 'it'} cannot be connected.`] : []),
+  ].join(' ')];
 }
 
 /** The agent's connectors as a section of the text, then the ones chosen when it was built. */
-function connectorLines(connections: AgentConnection[] | null, chosen?: readonly string[]): string[] {
-  const chosenLine = chosenConnectorsLine(chosen, connections);
+function connectorLines(
+  connections: AgentConnection[] | null,
+  chosen?: readonly string[],
+  offered: ReadonlySet<string> | null = null,
+): string[] {
+  const chosenLine = chosenConnectorsLine(chosen, connections, offered);
   if (!connections) return ['', '### Connectors', '', 'The connectors could not be read; list_agent_connectors with agent_guid lists them.', ...chosenLine];
   if (connections.length === 0) {
     return ['', '### Connectors', '', 'None connected. list_agent_connectors lists the outside services it can connect.', ...chosenLine];
@@ -148,6 +172,17 @@ export function registerGetMyAgent(server: McpServer, client: WiroClient): void 
           if (extra.signal.aborted) throw error;
           return null;
         });
+        // Only for chosen connectors with no connection: the catalog says which ones it still offers. Without it, the
+        // line names them all as left to connect.
+        const offered = unconnectedChosen(agent.chosenConnectors, connections).length > 0
+          ? await listCatalog(client, {}, extra.signal).then(
+            rows => new Set(rows.map(row => row.slug)),
+            (error: unknown) => {
+              if (extra.signal.aborted) throw error;
+              return null;
+            },
+          )
+          : null;
         const titles = new Map([...activeSkillTitles(row), ...await pausedSkillTitles(client, agent.scheduledTasks, extra.signal)]);
         const advice = settled
           ? readStatusAdvice(agent, plainMember)
@@ -166,7 +201,7 @@ export function registerGetMyAgent(server: McpServer, client: WiroClient): void 
           content: [{
             type: 'text' as const,
             text: [
-              formatAgentDetail(agent, plainMember, titles, connectorLines(connections, agent.chosenConnectors)),
+              formatAgentDetail(agent, plainMember, titles, connectorLines(connections, agent.chosenConnectors, offered)),
               ...(full ? [
                 '',
                 `### \`${full.key}\` in full`,
