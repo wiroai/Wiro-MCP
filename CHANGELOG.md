@@ -3,6 +3,15 @@
 Notable changes to `@wiro-ai/wiro-mcp`. Releases before 2.0.0 are described on the
 [GitHub Releases](https://github.com/wiroai/Wiro-MCP/releases) page.
 
+## 2.7.1 (2026-12-19)
+
+### Fixed
+
+- `set_agent_credentials` takes `ordinal` only from 0 to 999: a list holds at most 1000 entries, and Wiro refuses a
+  position past 999, naming the field. A larger one used to reach Wiro.
+- `set_agent_credentials` takes `parent_field` only for a list whose entries have fields, such as Telegram's
+  `groups`, as Wiro does. A list whose entries have no fields is written whole, like a list of text values.
+
 ## 2.7.0 (2026-12-18)
 
 ### Added

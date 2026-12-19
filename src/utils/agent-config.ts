@@ -902,6 +902,12 @@ export function isWritableField(field: CredentialField): boolean {
   return !field.platformManaged && field.type !== 'computed';
 }
 
+/**
+ * The last position a list entry can have: Wiro keeps at most 1000 entries in a list and refuses
+ * an ordinal past 999, naming the field.
+ */
+export const MAX_CREDENTIAL_ORDINAL = 999;
+
 export interface CredentialFieldInput {
   credential: string;
   field: string;
@@ -1171,9 +1177,12 @@ export function prepareCredentialWrite(
 
     if (input.parent_field) {
       const root = input.parent_field.split(/[.[\]]/)[0]?.trim() ?? '';
-      const parent = meta.fields.find(field => field.key === root);
-      if (!parent || credentialFieldShape(parent) !== 'object-array') {
-        prepared.errors.push(`${meta.title} has no list field "${root}" for parent_field. List fields: ${meta.fields.filter(field => credentialFieldShape(field) === 'object-array').map(field => field.key).join(', ') || 'none'}.`);
+      // parent_field names a list whose entries have fields. A list of text values is written
+      // whole, and Wiro refuses a row of one of its items, as it does a list with no entry fields.
+      const entryLists = meta.fields.filter(field => credentialFieldShape(field) === 'object-array' && field.itemSchema.length > 0);
+      const parent = entryLists.find(field => field.key === root);
+      if (!parent) {
+        prepared.errors.push(`${meta.title} has no list field "${root}" for parent_field. List fields: ${entryLists.map(field => field.key).join(', ') || 'none'}.`);
         continue;
       }
       // Wiro checks and stores an entry's field under the list's own key and
@@ -1188,7 +1197,7 @@ export function prepareCredentialWrite(
         continue;
       }
       const item = parent.itemSchema.find(candidate => candidate.key === fieldName);
-      if (parent.itemSchema.length > 0 && !item) {
+      if (!item) {
         prepared.errors.push(`${parent.label} entries have no field "${fieldName}". Entry fields: ${parent.itemSchema.map(candidate => candidate.key).join(', ')}.`);
         continue;
       }
@@ -1196,25 +1205,26 @@ export function prepareCredentialWrite(
         prepared.errors.push(`${parent.label}: ordinal (the entry's position, from 0) is required with parent_field.`);
         continue;
       }
+      if (!Number.isInteger(input.ordinal) || input.ordinal < 0 || input.ordinal > MAX_CREDENTIAL_ORDINAL) {
+        prepared.errors.push(`${parent.label}: ordinal is the entry's position, a whole number from 0 to ${MAX_CREDENTIAL_ORDINAL}.`);
+        continue;
+      }
       // The entry is named the way Wiro names it, counting from 1.
       const entryLabel = `${parent.label} #${input.ordinal + 1}`;
-      let value = input.value;
       // An entry's field is checked as it is in a whole write of the list,
       // empty values included, so a required one cannot be cleared.
-      if (item) {
-        const checked = isListField(item)
-          ? nestedListValue(item, isEmptyValue(value) ? [] : value, entryLabel)
-          : rowFieldValue(item, value, `${item.label} in ${entryLabel}`);
-        if (checked.error) {
-          prepared.errors.push(checked.error);
-          continue;
-        }
-        value = checked.value;
+      const checked = isListField(item)
+        ? nestedListValue(item, isEmptyValue(input.value) ? [] : input.value, entryLabel)
+        : rowFieldValue(item, input.value, `${item.label} in ${entryLabel}`);
+      if (checked.error) {
+        prepared.errors.push(checked.error);
+        continue;
       }
+      const value = checked.value;
       prepared.apiFields.push({
         credentialkey: credential,
         fieldname: fieldName,
-        fieldvalue: item && !isFilledValue(value) ? (isListField(item) ? [] : '') : (value ?? ''),
+        fieldvalue: !isFilledValue(value) ? (isListField(item) ? [] : '') : (value ?? ''),
         parentfield: parent.key,
         ordinal: input.ordinal,
       });
