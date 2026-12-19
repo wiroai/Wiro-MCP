@@ -87,7 +87,7 @@ test('it lists upcoming changes, retirements with their successor, and recent ch
     assert.ok(text.includes('- **Uncensored Video** (`wiro/uncensored-video`): new prices from 2026-12-12 15:00 UTC (+20%)'), text);
     assert.ok(text.includes('  - resolution 720p: $0.3 → $0.36 per run'), text);
     assert.ok(text.includes('  - resolution 1080p, inputImage 1 or more files: $0.5 → $0.6 per run'), text);
-    assert.ok(text.includes('- **Hosted LLM** (`wiro/hosted-llm`): new prices from 2026-12-13 15:00 UTC'), text);
+    assert.ok(text.includes('- **Hosted LLM** (`wiro/hosted-llm`): new prices from 2026-12-13 15:00 UTC (down)'), text);
     assert.ok(text.includes('  - $0.00095 → $0.0008 per second of run time'), text);
     assert.ok(text.includes('### Retiring Models (2)'), text);
     assert.ok(text.includes('- **Qwen 4 35B A3B** (`alibaba/qwen-4-35b-a3b`): retires 2026-12-19 15:00 UTC. Use `openai/gpt-image-2` (GPT Image 2) instead.'), text);
@@ -112,6 +112,87 @@ test('it lists upcoming changes, retirements with their successor, and recent ch
     assert.equal(data.priceChanges[1].percent, null);
     assert.deepEqual(data.retiring[0], { model: 'alibaba/qwen-4-35b-a3b', title: 'Qwen 4 35B A3B', retiresAt: '2026-12-19T15:00:00Z', successor: { model: 'openai/gpt-image-2', title: 'GPT Image 2' } });
     assert.equal(data.retiring[1].successor, null);
+  });
+});
+
+test('a price of a fraction of a cent keeps the digits that tell its before and after apart', async () => {
+  const tokens = { modelid: '1777', title: 'Token Model', slugowner: 'google', slugproject: 'token-model', cleanslugowner: 'google', cleanslugproject: 'token-model' };
+  const answer = {
+    result: true,
+    errors: [],
+    retiring: [],
+    pricechanges: [
+      {
+        ...tokens, id: '60', effectivetime: AT, status: 'scheduled', percent: null, direction: 'increase',
+        prices: [
+          { inputs: { tier: 'a' }, priceMethod: 'per-total-token', from: { price: 0.0000025 }, to: { price: 0.000003 } },
+          { inputs: { tier: 'b' }, priceMethod: 'per-total-token', from: { price: 0.0000015 }, to: { price: 0.0000018 } },
+          { inputs: { tier: 'c' }, priceMethod: 'per-total-token', from: { price: 3e-7 }, to: { price: 3.6e-7 } },
+          { inputs: { tier: 'd' }, priceMethod: 'per-total-token', from: { price: 0.0000123456 }, to: { price: 0.00001235 } },
+          { inputs: { tier: 'e' }, priceMethod: 'per-total-token', from: { price: 0.00001 }, to: { price: 0.0000098 } },
+        ],
+      },
+      {
+        ...llm, id: '61', effectivetime: AT + DAY, status: 'scheduled', percent: 15, direction: 'increase',
+        prices: [{ inputs: {}, priceMethod: 'per-run-second', from: { price: 0.000585 }, to: { price: 0.0006727 } }],
+      },
+    ],
+  };
+  await withClient({ modelChanges: async () => answer }, async client => {
+    const result = await client.callTool({ name: 'list_model_changes', arguments: {} });
+    const text = result.content[0].text;
+    assert.ok(text.includes('  - tier a: $0.0000025 → $0.000003 per input and output token'), text);
+    assert.ok(text.includes('  - tier b: $0.0000015 → $0.0000018 per input and output token'), text);
+    assert.ok(text.includes('  - tier c: $0.0000003 → $0.00000036 per input and output token'), text);
+    assert.ok(text.includes('  - tier d: $0.000012346 → $0.00001235 per input and output token'), 'more decimals while the two read the same');
+    assert.ok(text.includes('  - tier e: $0.00001 → $0.0000098 per input and output token'), text);
+    assert.ok(text.includes('  - $0.000585 → $0.0006727 per second of run time'), text);
+    assert.doesNotMatch(text, /\de[-+]\d/, 'no price in exponent notation');
+    assert.doesNotMatch(text, /\$0 /, 'no price of a fraction of a cent reads $0');
+    assert.equal(result.structuredContent.priceChanges[0].prices[2].to.price, 3.6e-7, 'the structured prices are the numbers themselves');
+  });
+});
+
+test('a change says up or down with no number when its prices did not all move by the percent', async () => {
+  const one = { modelid: '1985', title: 'Image One', slugowner: 'acme', slugproject: 'image-one', cleanslugowner: 'acme', cleanslugproject: 'image-one' };
+  const two = { modelid: '1986', title: 'Image Two', slugowner: 'acme', slugproject: 'image-two', cleanslugowner: 'acme', cleanslugproject: 'image-two' };
+  const three = { modelid: '1987', title: 'Image Three', slugowner: 'acme', slugproject: 'image-three', cleanslugowner: 'acme', cleanslugproject: 'image-three' };
+  const four = { modelid: '1988', title: 'Image Four', slugowner: 'acme', slugproject: 'image-four', cleanslugowner: 'acme', cleanslugproject: 'image-four' };
+  const answer = {
+    result: true,
+    errors: [],
+    retiring: [],
+    pricechanges: [
+      {
+        ...one, id: '70', effectivetime: AT, status: 'scheduled', percent: null, direction: 'increase',
+        prices: [{ inputs: {}, priceMethod: 'per-run', from: { price: 0.013 }, to: { price: 0.02 } }],
+      },
+      {
+        ...two, id: '71', effectivetime: AT, status: 'scheduled', percent: -10, direction: 'increase',
+        prices: [{ inputs: {}, priceMethod: 'per-run', from: { price: 0.028 }, to: { price: 0.03 } }],
+      },
+      {
+        ...three, id: '72', effectivetime: AT, status: 'scheduled', percent: null, direction: 'mixed',
+        prices: [
+          { inputs: { resolution: '720p' }, priceMethod: 'per-run', from: { price: 0.3 }, to: { price: 0.4 } },
+          { inputs: { resolution: '1080p' }, priceMethod: 'per-run', from: { price: 0.6 }, to: { price: 0.5 } },
+        ],
+      },
+      {
+        ...four, id: '73', effectivetime: AT - 5 * DAY, status: 'applied', percent: null, direction: 'decrease',
+        prices: [{ inputs: {}, priceMethod: 'per-run', from: { price: 0.05 }, to: { price: 0.04 } }],
+      },
+    ],
+  };
+  await withClient({ modelChanges: async () => answer }, async client => {
+    const result = await client.callTool({ name: 'list_model_changes', arguments: {} });
+    const text = result.content[0].text;
+    assert.ok(text.includes('- **Image One** (`acme/image-one`): new prices from 2026-12-12 15:00 UTC (up)\n'), text);
+    assert.ok(text.includes('- **Image Two** (`acme/image-two`): new prices from 2026-12-12 15:00 UTC (up)\n'), 'a percent the prices did not move by is left out');
+    assert.ok(text.includes('- **Image Three** (`acme/image-three`): new prices from 2026-12-12 15:00 UTC\n'), text);
+    assert.ok(text.includes('- **Image Four** (`acme/image-four`): new prices since 2026-12-07 15:00 UTC (down)\n'), text);
+    assert.ok(text.includes('  - $0.028 → $0.03 per run'), text);
+    assert.doesNotMatch(text, /%/, 'no percent is shown');
   });
 });
 
