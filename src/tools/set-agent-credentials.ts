@@ -21,6 +21,7 @@ import {
   customSkillEntries,
   isWritableField,
   loadCredentialMeta,
+  MAX_CREDENTIAL_ORDINAL,
   pausedSkillTitles,
   prepareCredentialWrite,
   readUserAgent,
@@ -263,7 +264,8 @@ export function registerSetAgentCredentials(server: McpServer, client: WiroClien
           field: z.string().min(1).describe('Field key inside that credential, for example "bottoken".'),
           value: credentialValueSchema.describe('The value. Lists are JSON arrays; a list of objects replaces the whole list. A file takes a public http(s) URL. An empty value clears an optional field. A required field cannot be cleared, except on a chat channel, which then turns off.'),
           parent_field: z.string().optional().describe('Only to change one entry of a list field: that list field\'s key, for example "groups".'),
-          ordinal: z.number().int().min(0).optional().describe('With parent_field: the entry\'s position in the list, from 0.'),
+          ordinal: z.number().int().min(0).max(MAX_CREDENTIAL_ORDINAL).optional()
+            .describe(`With parent_field, and required with it: the entry's position in the list, from 0 to ${MAX_CREDENTIAL_ORDINAL}. A list holds at most ${MAX_CREDENTIAL_ORDINAL + 1} entries.`),
         })).max(100).optional()
           .describe('Fields to save. Send the fields of one credential together.'),
       }),

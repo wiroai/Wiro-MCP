@@ -119,6 +119,15 @@ const credentials = {
     credential_schema: [{ key: 'value', type: 'email', label: 'Support Email', required: false }],
     oauth_provider: null,
   },
+  // A list with no entry fields: written whole, never one entry at a time.
+  'var-example-list': {
+    key: 'var-example-list',
+    title: 'Example List',
+    credential_mode: 'static',
+    connection_modes: [],
+    credential_schema: [{ key: 'entries', type: 'object-array', label: 'Example Entries', required: false }],
+    oauth_provider: null,
+  },
   'sys-example': {
     key: 'sys-example',
     title: 'Example Service',
@@ -1360,6 +1369,38 @@ test('set_agent_credentials names list items and entries the way Wiro does', asy
     const noOrdinal = await write(client, { credential: 'discord', field: 'guildid', parent_field: 'guilds', value: SERVER });
     assert.match(text(noOrdinal), /Allowed Discord Servers: ordinal \(the entry's position, from 0\) is required with parent_field\./);
     assert.equal(fake.paths().includes('/UserAgent/CredentialUpsert'), false);
+  });
+});
+
+test('set_agent_credentials takes parent_field only for a list whose entries have fields, and ordinal only from 0 to 999', async () => {
+  const fake = fakeClient({
+    '/Credentials/Detail': credentialDetail,
+    '/UserAgent/CredentialUpsert': body => ({ result: true, errors: [], applied: body.fields.length }),
+    '/UserAgent/Detail': detail(),
+  });
+  const write = (client, field) => client.callTool({ name: 'set_agent_credentials', arguments: { agent_guid: AGENT, fields: [field] } });
+  const upserts = () => fake.calls.filter(call => call.path === '/UserAgent/CredentialUpsert');
+  await withClient(fake, async client => {
+    // A list of text values is written whole: Wiro refuses a row for one of its items.
+    const textList = await write(client, { credential: 'telegram', field: 'value', parent_field: 'allowedusers', ordinal: 0, value: '123456789' });
+    assert.equal(textList.isError, true);
+    assert.match(text(textList), /Telegram has no list field "allowedusers" for parent_field\. List fields: groups\./);
+    // So is a list whose entries have no fields.
+    const noEntryFields = await write(client, { credential: 'var-example-list', field: 'name', parent_field: 'entries', ordinal: 0, value: 'x' });
+    assert.equal(noEntryFields.isError, true);
+    assert.match(text(noEntryFields), /Example List has no list field "entries" for parent_field\. List fields: none\./);
+
+    // A list holds at most 1000 entries, so the last position is 999.
+    for (const ordinal of [1000, 5000]) {
+      const past = await write(client, { credential: 'telegram', field: 'chatid', parent_field: 'groups', ordinal, value: '-1001234567890' });
+      assert.equal(past.isError, true, String(ordinal));
+      assert.match(text(past), /ordinal/, text(past));
+    }
+    assert.equal(upserts().length, 0);
+
+    const last = await write(client, { credential: 'telegram', field: 'chatid', parent_field: 'groups', ordinal: 999, value: '-1001234567890' });
+    assert.notEqual(last.isError, true, text(last));
+    assert.deepEqual(upserts().at(-1).body.fields, [{ credentialkey: 'telegram', fieldname: 'chatid', fieldvalue: '-1001234567890', parentfield: 'groups', ordinal: 999 }]);
   });
 });
 
