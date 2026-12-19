@@ -9,6 +9,7 @@ import type {
   ToolDetailResponse,
   ExploreResponse,
   FileUploadResponse,
+  ModelChangesResponse,
   Task,
 } from './types.js';
 import { TERMINAL_STATUSES } from './types.js';
@@ -24,6 +25,10 @@ export type {
   ToolDetailResponse,
   ExploreResponse,
   FileUploadResponse,
+  ModelChangesResponse,
+  ModelPriceChange,
+  ModelPriceChangeRow,
+  ModelRetirement,
 } from './types.js';
 export type {
   Task,
@@ -445,6 +450,14 @@ export class WiroClient {
 
   async explore(): Promise<ExploreResponse> {
     return this.request<ExploreResponse>('/Tool/Explore', {});
+  }
+
+  /**
+   * The public list of model changes: the models being retired, with the model to use instead, and the price
+   * changes scheduled or made in the last 90 days.
+   */
+  async modelChanges(signal?: AbortSignal): Promise<ModelChangesResponse> {
+    return this.request<ModelChangesResponse>('/Tool/Changes', {}, signal);
   }
 
   async getModelSchema(model: string): Promise<ToolDetailResponse> {

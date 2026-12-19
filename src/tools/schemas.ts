@@ -381,3 +381,34 @@ export const docsSearchOutputSchema = {
   })),
   docsUrl: z.url(),
 };
+
+const changeModelSchema = z.object({
+  model: z.string().describe('The model, as owner/model.'),
+  title: z.string(),
+});
+
+const changePricesSchema = z.object({
+  price: z.number().optional(),
+  priceExtra: z.number().optional(),
+  priceInput: z.number().optional(),
+}).loose();
+
+export const modelChangesOutputSchema = {
+  priceChanges: z.array(changeModelSchema.extend({
+    status: z.enum(['scheduled', 'applied'])
+      .describe('scheduled: the new prices apply to runs that start from effectiveAt. applied: they apply since then.'),
+    effectiveAt: z.string().describe('When the new prices take effect, ISO 8601 in UTC.'),
+    percent: z.number().nullable().describe('The change in percent when every price moved by it, else null.'),
+    direction: z.enum(['increase', 'decrease', 'mixed']),
+    prices: z.array(z.object({
+      settings: z.string().describe('The settings this price is for, such as "resolution 720p"; empty for a model with one price.'),
+      unit: z.string().describe('What the price counts, such as "per run" or "per second of output video".'),
+      from: changePricesSchema,
+      to: changePricesSchema,
+    }).loose()),
+  }).loose()),
+  retiring: z.array(changeModelSchema.extend({
+    retiresAt: z.string().describe('When new runs start being refused, ISO 8601 in UTC.'),
+    successor: changeModelSchema.nullable().describe('The model to use instead, when one is named.'),
+  }).loose()),
+};

@@ -720,6 +720,11 @@ const PRICE_METHOD_RULES: Record<string, string> = {
   'per-input-video-second': 'Every video input counts for its length: `inputVideo`, `inputVideoUrl` and each file of `inputVideoMultiple` and `inputVideoUrlMultiple`.',
 };
 
+/** The words after a price of this method, such as "per run"; undefined for a method Wiro does not bill by. */
+export function priceUnitWords(priceMethod: string): string | undefined {
+  return Object.prototype.hasOwnProperty.call(PRICE_METHOD_LABELS, priceMethod) ? PRICE_METHOD_LABELS[priceMethod] : undefined;
+}
+
 const NO_FIXED_PRICE = 'No fixed price: the charge follows the time the run takes and is set when it ends';
 
 /** One option of a model's `dynamicprice` list. */
