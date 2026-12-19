@@ -74,10 +74,16 @@ function moneyChange(from: number | undefined, to: number | undefined): string {
   return `${money(from, decimals)} → ${money(to, decimals)}`;
 }
 
-/** "+20%", "-10%"; "" when the prices were set one by one. */
-function percentText(percent: number | null): string {
-  if (percent === null || !Number.isFinite(percent) || percent === 0) return '';
-  return `${percent > 0 ? '+' : ''}${formatPrice(percent)}%`;
+/**
+ * "+20%" or "-10%" when the prices moved by the percent asked for. "up" or "down", with no number, when the percent is
+ * null (the prices were set one by one, or some of them moved by more or less than it once rounded) or the prices did
+ * not move its way. "" when they moved both ways: each price line says how it moved.
+ */
+function moveText(change: ModelPriceChange): string {
+  const percent = typeof change.percent === 'number' && Number.isFinite(change.percent) && change.percent !== 0 ? change.percent : null;
+  if (change.direction === 'increase') return percent !== null && percent > 0 ? `+${formatPrice(percent)}%` : 'up';
+  if (change.direction === 'decrease') return percent !== null && percent < 0 ? `${formatPrice(percent)}%` : 'down';
+  return '';
 }
 
 /** The lines of one price: its price, and on a price per output megapixel its further and input blocks. */
@@ -128,10 +134,10 @@ function retirementEntry(model: ModelRetirement) {
 
 function changeLines(change: ModelPriceChange): string[] {
   const when = utcText(Number(change.effectivetime));
-  const percent = percentText(change.percent);
+  const move = moveText(change);
   const head = change.status === 'applied'
-    ? `- **${change.title || slugOf(change)}** (\`${slugOf(change)}\`): new prices since ${when}${percent ? ` (${percent})` : ''}`
-    : `- **${change.title || slugOf(change)}** (\`${slugOf(change)}\`): new prices from ${when}${percent ? ` (${percent})` : ''}`;
+    ? `- **${change.title || slugOf(change)}** (\`${slugOf(change)}\`): new prices since ${when}${move ? ` (${move})` : ''}`
+    : `- **${change.title || slugOf(change)}** (\`${slugOf(change)}\`): new prices from ${when}${move ? ` (${move})` : ''}`;
   return [head, ...(change.prices ?? []).flatMap(priceLines).map(line => `  - ${line}`)];
 }
 

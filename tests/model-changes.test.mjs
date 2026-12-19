@@ -87,7 +87,7 @@ test('it lists upcoming changes, retirements with their successor, and recent ch
     assert.ok(text.includes('- **Uncensored Video** (`wiro/uncensored-video`): new prices from 2026-12-12 15:00 UTC (+20%)'), text);
     assert.ok(text.includes('  - resolution 720p: $0.3 → $0.36 per run'), text);
     assert.ok(text.includes('  - resolution 1080p, inputImage 1 or more files: $0.5 → $0.6 per run'), text);
-    assert.ok(text.includes('- **Hosted LLM** (`wiro/hosted-llm`): new prices from 2026-12-13 15:00 UTC'), text);
+    assert.ok(text.includes('- **Hosted LLM** (`wiro/hosted-llm`): new prices from 2026-12-13 15:00 UTC (down)'), text);
     assert.ok(text.includes('  - $0.00095 → $0.0008 per second of run time'), text);
     assert.ok(text.includes('### Retiring Models (2)'), text);
     assert.ok(text.includes('- **Qwen 4 35B A3B** (`alibaba/qwen-4-35b-a3b`): retires 2026-12-19 15:00 UTC. Use `openai/gpt-image-2` (GPT Image 2) instead.'), text);
@@ -150,6 +150,49 @@ test('a price of a fraction of a cent keeps the digits that tell its before and 
     assert.doesNotMatch(text, /\de[-+]\d/, 'no price in exponent notation');
     assert.doesNotMatch(text, /\$0 /, 'no price of a fraction of a cent reads $0');
     assert.equal(result.structuredContent.priceChanges[0].prices[2].to.price, 3.6e-7, 'the structured prices are the numbers themselves');
+  });
+});
+
+test('a change says up or down with no number when its prices did not all move by the percent', async () => {
+  const one = { modelid: '1985', title: 'Image One', slugowner: 'acme', slugproject: 'image-one', cleanslugowner: 'acme', cleanslugproject: 'image-one' };
+  const two = { modelid: '1986', title: 'Image Two', slugowner: 'acme', slugproject: 'image-two', cleanslugowner: 'acme', cleanslugproject: 'image-two' };
+  const three = { modelid: '1987', title: 'Image Three', slugowner: 'acme', slugproject: 'image-three', cleanslugowner: 'acme', cleanslugproject: 'image-three' };
+  const four = { modelid: '1988', title: 'Image Four', slugowner: 'acme', slugproject: 'image-four', cleanslugowner: 'acme', cleanslugproject: 'image-four' };
+  const answer = {
+    result: true,
+    errors: [],
+    retiring: [],
+    pricechanges: [
+      {
+        ...one, id: '70', effectivetime: AT, status: 'scheduled', percent: null, direction: 'increase',
+        prices: [{ inputs: {}, priceMethod: 'per-run', from: { price: 0.013 }, to: { price: 0.02 } }],
+      },
+      {
+        ...two, id: '71', effectivetime: AT, status: 'scheduled', percent: -10, direction: 'increase',
+        prices: [{ inputs: {}, priceMethod: 'per-run', from: { price: 0.028 }, to: { price: 0.03 } }],
+      },
+      {
+        ...three, id: '72', effectivetime: AT, status: 'scheduled', percent: null, direction: 'mixed',
+        prices: [
+          { inputs: { resolution: '720p' }, priceMethod: 'per-run', from: { price: 0.3 }, to: { price: 0.4 } },
+          { inputs: { resolution: '1080p' }, priceMethod: 'per-run', from: { price: 0.6 }, to: { price: 0.5 } },
+        ],
+      },
+      {
+        ...four, id: '73', effectivetime: AT - 5 * DAY, status: 'applied', percent: null, direction: 'decrease',
+        prices: [{ inputs: {}, priceMethod: 'per-run', from: { price: 0.05 }, to: { price: 0.04 } }],
+      },
+    ],
+  };
+  await withClient({ modelChanges: async () => answer }, async client => {
+    const result = await client.callTool({ name: 'list_model_changes', arguments: {} });
+    const text = result.content[0].text;
+    assert.ok(text.includes('- **Image One** (`acme/image-one`): new prices from 2026-12-12 15:00 UTC (up)\n'), text);
+    assert.ok(text.includes('- **Image Two** (`acme/image-two`): new prices from 2026-12-12 15:00 UTC (up)\n'), 'a percent the prices did not move by is left out');
+    assert.ok(text.includes('- **Image Three** (`acme/image-three`): new prices from 2026-12-12 15:00 UTC\n'), text);
+    assert.ok(text.includes('- **Image Four** (`acme/image-four`): new prices since 2026-12-07 15:00 UTC (down)\n'), text);
+    assert.ok(text.includes('  - $0.028 → $0.03 per run'), text);
+    assert.doesNotMatch(text, /%/, 'no percent is shown');
   });
 });
 
