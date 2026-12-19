@@ -285,6 +285,47 @@ export interface ExploreResponse {
   explore: ExploreCategory[];
 }
 
+/** A model as the list of model changes names it. */
+export interface ModelChangeModel {
+  modelid: string;
+  title: string;
+  slugowner: string;
+  slugproject: string;
+  cleanslugowner: string;
+  cleanslugproject: string;
+}
+
+/** One price of a price change: the option's settings, its price method, and the prices before and after. */
+export interface ModelPriceChangeRow {
+  inputs: Record<string, string | number>;
+  priceMethod: string;
+  from: { price?: number; priceExtra?: number; priceInput?: number };
+  to: { price?: number; priceExtra?: number; priceInput?: number };
+}
+
+/** A price change: scheduled (it takes effect at effectivetime) or applied (it took effect then). */
+export interface ModelPriceChange extends ModelChangeModel {
+  id: string;
+  effectivetime: number;
+  status: 'scheduled' | 'applied';
+  percent: number | null;
+  direction: 'increase' | 'decrease' | 'mixed';
+  prices: ModelPriceChangeRow[];
+}
+
+/** A model being retired: new runs are refused from retiretime. */
+export interface ModelRetirement extends ModelChangeModel {
+  retiretime: number;
+  successor: ModelChangeModel | null;
+}
+
+export interface ModelChangesResponse {
+  result: boolean;
+  errors: Array<{ message: string }>;
+  retiring: ModelRetirement[];
+  pricechanges: ModelPriceChange[];
+}
+
 export interface FileUploadItem {
   id: string;
   name: string;

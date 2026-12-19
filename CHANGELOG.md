@@ -3,6 +3,17 @@
 Notable changes to `@wiro-ai/wiro-mcp`. Releases before 2.0.0 are described on the
 [GitHub Releases](https://github.com/wiroai/Wiro-MCP/releases) page.
 
+## 2.8.0 (2026-12-19)
+
+### Added
+
+- `list_model_changes` (models group): Wiro's public list of model changes, the one on
+  wiro.ai/product/model-changes. It lists the price changes scheduled on models, with each price before and after
+  and the time it takes effect, the price changes of the last 90 days, and the models being retired, with the time
+  new runs stop and the model to use instead. Times are UTC. A run that starts before a change's time pays the old
+  price. `model` (owner/model) narrows it to one model. Free; it runs nothing.
+- `WiroClient.modelChanges()` calls `/Tool/Changes`.
+
 ## 2.7.1 (2026-12-19)
 
 ### Fixed

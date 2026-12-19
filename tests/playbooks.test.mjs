@@ -13,7 +13,7 @@ import { WIRO_PROJECT_NOTE } from '../dist/utils/agent-config.js';
 // prompt or the instructions that is not here is a typo or a tool that does
 // not exist.
 const PLANNED_TOOLS = new Set([
-  'search_models', 'get_model_schema', 'recommend_model', 'explore', 'run_model',
+  'search_models', 'get_model_schema', 'recommend_model', 'explore', 'list_model_changes', 'run_model',
   'wait_for_task', 'get_task', 'list_tasks', 'get_task_price', 'cancel_task',
   'kill_task', 'upload_file', 'search_docs',
   'get_account', 'get_playbook',

@@ -642,7 +642,7 @@ const EXPECTED_TOOLS = [
   // Always available
   'get_account', 'get_playbook', 'search_docs',
   // Models
-  'search_models', 'get_model_schema', 'recommend_model', 'explore', 'run_model',
+  'search_models', 'get_model_schema', 'recommend_model', 'explore', 'list_model_changes', 'run_model',
   'wait_for_task', 'get_task', 'list_tasks', 'get_task_price', 'cancel_task',
   'kill_task', 'upload_file',
   // Workflows

@@ -254,6 +254,7 @@ The hosted server takes the same credentials as a bearer token:
 | `get_model_schema` | Get full parameter schema and pricing for any model, or the parameters and output ports of a workflow utility |
 | `recommend_model` | Find models for a goal from two or three key words, best matches first |
 | `explore` | Browse curated models grouped by category, no parameters needed |
+| `list_model_changes` | Scheduled and recent model price changes (each price before and after, and when), and the models being retired, with the model to use instead |
 | `run_model` | Run any model, waiting up to 45s by default (up to an hour with `timeout_seconds`) before it returns a recoverable task token |
 | `wait_for_task` | Continue waiting for an existing task without submitting or billing a duplicate run |
 | `get_task` | Check task status immediately or wait up to 45s with `wait_seconds` |
