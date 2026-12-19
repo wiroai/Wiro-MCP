@@ -1108,6 +1108,153 @@ test('deploy_agent with confirm pays from the wallet and returns a sanitized age
   });
 });
 
+// The connectors a person chooses when building an agent: kept on the agent, connected after the deploy.
+const CATALOG_LIST = {
+  result: true,
+  errors: [],
+  agentconnectors: [
+    { slug: 'gmail', title: 'Gmail', authtype: 'oauth' },
+    { slug: 'instagram', title: 'Instagram', authtype: 'oauth' },
+    { slug: 'notion', title: 'Notion', authtype: 'oauth' },
+  ],
+};
+
+test('deploy_agent checks the chosen connectors against the catalog and quotes them apart from the suggested ones', async () => {
+  const fake = fakeClient({ '/Agent/Detail': { result: true, errors: [], agents: [templateRow()] }, '/AgentConnector/List': CATALOG_LIST });
+  await withClient(fake, async client => {
+    const result = await call(client, 'deploy_agent', { template: 'instagram-manager', tier: 'pro', connectors: [' notion', 'instagram', 'gmail', 'notion'] });
+    assert.notEqual(result.isError, true, textOf(result));
+    assert.equal(fake.called('/UserAgent/Deploy').length, 0);
+    assert.deepEqual(fake.called('/AgentConnector/List')[0].body, {});
+    const { quote, nextAction } = result.structuredContent;
+    assert.deepEqual(quote.connectorsChosen, ['gmail', 'instagram', 'notion']);
+    assert.deepEqual(quote.connectorsSuggested, ['instagram', 'meta-ads']);
+    assert.deepEqual(nextAction.arguments.connectors, [' notion', 'instagram', 'gmail', 'notion']);
+    const text = textOf(result);
+    assert.match(text, /^- Connectors chosen: `gmail`, `instagram`, `notion`\. The deploy connects none of them: the agent keeps them, its Connectors tab lists them first, and connect_agent_connector connects each one afterwards \(list_agent_connectors with a slug shows what the user provides for it\)\.$/m);
+    // A suggested connector the user also chose is named once, with the chosen ones.
+    assert.match(text, /^- Other connectors the template suggests: `meta-ads`\. The deploy connects none of them/m);
+  });
+
+  // None chosen: no catalog read, and the suggested line reads as before.
+  const plain = fakeClient({ '/Agent/Detail': { result: true, errors: [], agents: [templateRow()] } });
+  await withClient(plain, async client => {
+    const result = await call(client, 'deploy_agent', { template: 'instagram-manager', tier: 'pro', connectors: [] });
+    assert.notEqual(result.isError, true, textOf(result));
+    assert.equal('connectorsChosen' in result.structuredContent.quote, false);
+    assert.match(textOf(result), /^- Connectors the template suggests: `instagram`, `meta-ads`\./m);
+  });
+});
+
+test('deploy_agent refuses a chosen connector the catalog does not offer before the quote', async () => {
+  const fake = fakeClient({ '/Agent/Detail': { result: true, errors: [], agents: [templateRow()] }, '/AgentConnector/List': CATALOG_LIST });
+  await withClient(fake, async client => {
+    const malformed = await call(client, 'deploy_agent', { template: 'instagram-manager', tier: 'pro', connectors: ['Gmail', 'google search console'] });
+    assert.equal(malformed.isError, true);
+    assert.match(textOf(malformed), /Nothing was quoted or deployed: connectors takes catalog slugs such as "gmail", and "Gmail" and "google search console" are not slugs\. list_agent_connectors lists them\./);
+    assert.equal(fake.called('/AgentConnector/List').length, 0);
+
+    const unknown = await call(client, 'deploy_agent', { template: 'instagram-manager', tier: 'pro', connectors: ['gmail', 'telegram'] });
+    assert.equal(unknown.isError, true);
+    assert.match(textOf(unknown), /Nothing was quoted or deployed: telegram is not a connector the catalog offers\. Choose from list_agent_connectors\. A chat channel such as telegram is not a connector: credentials set it, here or with set_agent_credentials after the deploy\./);
+    assert.equal(fake.called('/Agent/Detail').length, 0);
+
+    const many = await call(client, 'deploy_agent', { template: 'instagram-manager', tier: 'pro', connectors: Array.from({ length: 51 }, (_, index) => `c-${index}`) });
+    assert.equal(many.isError, true);
+    assert.equal(fake.called('/UserAgent/Deploy').length, 0);
+  });
+});
+
+test('deploy_agent sends the chosen connectors and says what the new agent kept', async () => {
+  const deployed = agentRow({ status: 2, guid: 'ua-new', suggestedconnectors: ['gmail', 'notion'] });
+  const fake = fakeClient({
+    '/Agent/Detail': { result: true, errors: [], agents: [templateRow()] },
+    '/AgentConnector/List': CATALOG_LIST,
+    '/UserAgent/Deploy': { result: true, errors: [], useragents: [{ ...deployed, subscription: undefined }] },
+    '/UserAgent/Detail': detailResponse(deployed),
+  });
+  await withClient(fake, async client => {
+    const result = await call(client, 'deploy_agent', { template: 'instagram-manager', tier: 'starter', connectors: ['notion', 'gmail'], confirm_charge_usd: 5, confirm: true });
+    assert.notEqual(result.isError, true, textOf(result));
+    const [deployCall] = fake.called('/UserAgent/Deploy');
+    assert.deepEqual(deployCall.body.connectors, ['gmail', 'notion']);
+    assert.deepEqual(result.structuredContent.agent.chosenConnectors, ['gmail', 'notion']);
+    assert.match(textOf(result), /^- Connectors chosen: `gmail`, `notion`, kept on the agent\. None is connected yet: connect_agent_connector connects each one, and list_agent_connectors with a slug shows what the user provides\.$/m);
+    assert.match(textOf(result), /^- Other connectors to connect: `instagram`, `meta-ads`, the ones the template suggests\./m);
+    assert.match(result.structuredContent.message, /Connectors chosen: `gmail`, `notion`, kept on the agent\./);
+  });
+
+  // A Wiro that keeps no choice answers no suggestedconnectors: the result says the choice was not kept.
+  const older = agentRow({ status: 2, guid: 'ua-old' });
+  const old = fakeClient({
+    '/Agent/Detail': { result: true, errors: [], agents: [templateRow()] },
+    '/AgentConnector/List': CATALOG_LIST,
+    '/UserAgent/Deploy': { result: true, errors: [], useragents: [{ ...older, subscription: undefined }] },
+    '/UserAgent/Detail': detailResponse(older),
+  });
+  await withClient(old, async client => {
+    const result = await call(client, 'deploy_agent', { template: 'instagram-manager', tier: 'starter', connectors: ['gmail'], confirm_charge_usd: 5, confirm: true });
+    assert.notEqual(result.isError, true, textOf(result));
+    assert.equal('chosenConnectors' in result.structuredContent.agent, false);
+    assert.match(textOf(result), /^- Connectors chosen: `gmail`\. This Wiro did not keep the choice on the agent, so its Connectors tab does not list them first; connect_agent_connector still connects each one\.$/m);
+  });
+
+  // Without connectors the deploy sends none.
+  const none = fakeClient({
+    '/Agent/Detail': { result: true, errors: [], agents: [templateRow()] },
+    '/UserAgent/Deploy': { result: true, errors: [], useragents: [{ ...older, subscription: undefined }] },
+    '/UserAgent/Detail': detailResponse(older),
+  });
+  await withClient(none, async client => {
+    await call(client, 'deploy_agent', { template: 'instagram-manager', tier: 'starter', confirm_charge_usd: 5, confirm: true });
+    assert.equal('connectors' in none.called('/UserAgent/Deploy')[0].body, false);
+  });
+});
+
+test('list_my_agents and get_my_agent show the connectors chosen when the agent was built', async () => {
+  const row = agentRow({ suggestedconnectors: '["notion","gmail"]' });
+  const listing = fakeClient({ '/UserAgent/MyAgents': { result: true, errors: [], useragents: [row, agentRow({ guid: 'ua-2' })] } });
+  await withClient(listing, async client => {
+    const result = await call(client, 'list_my_agents', {});
+    const [chosen, older] = result.structuredContent.agents;
+    assert.deepEqual(chosen.chosenConnectors, ['gmail', 'notion']);
+    assert.equal('chosenConnectors' in older, false);
+    assert.match(textOf(result), /; connectors chosen at build: gmail, notion$/m);
+    const { tools } = await client.listTools();
+    assert.match(tools.find(item => item.name === 'list_my_agents').description, /the connectors chosen when it was built \(choosing connects nothing: get_my_agent shows which are connected\)/);
+    assert.match(tools.find(item => item.name === 'get_my_agent').description, /the connectors chosen when it was built \(chosenConnectors\) with the ones not connected yet: choosing connects nothing/);
+  });
+
+  const connections = { result: true, errors: [], useragentconnectors: [{ slug: 'gmail', title: 'Gmail', status: 'connected' }] };
+  const detail = fakeClient({ '/UserAgent/Detail': detailResponse(agentRow({ suggestedconnectors: ['gmail', 'notion'] })), '/UserAgent/ConnectorList': connections });
+  await withClient(detail, async client => {
+    const result = await call(client, 'get_my_agent', { agent_guid: 'ua-1' });
+    assert.deepEqual(result.structuredContent.agent.chosenConnectors, ['gmail', 'notion']);
+    assert.match(textOf(result), /^Chosen when it was built: `gmail`, `notion`\. Choosing connects nothing, and these have no connection yet: `notion`\. connect_agent_connector connects each one, and list_agent_connectors with a slug shows what the user provides\.$/m);
+    // Not a fault: the setup notes name credentials only.
+    assert.doesNotMatch(textOf(result), /Setup required:[^\n]*notion/);
+  });
+
+  const all = fakeClient({ '/UserAgent/Detail': detailResponse(agentRow({ suggestedconnectors: ['gmail'] })), '/UserAgent/ConnectorList': connections });
+  await withClient(all, async client => {
+    assert.match(textOf(await call(client, 'get_my_agent', { agent_guid: 'ua-1' })), /^Chosen when it was built: `gmail`, each one listed above\.$/m);
+  });
+
+  // The connections could not be read: the list is still named, without a state.
+  const unread = fakeClient({ '/UserAgent/Detail': detailResponse(agentRow({ suggestedconnectors: ['notion'] })) });
+  await withClient(unread, async client => {
+    assert.match(textOf(await call(client, 'get_my_agent', { agent_guid: 'ua-1' })), /^Chosen when it was built: `notion`\. Choosing connects nothing; connect_agent_connector connects each one\.$/m);
+  });
+
+  // None chosen, or a Wiro that does not say: no line.
+  const none = fakeClient({ '/UserAgent/Detail': detailResponse(agentRow({ suggestedconnectors: [] })), '/UserAgent/ConnectorList': connections });
+  await withClient(none, async client => {
+    const result = await call(client, 'get_my_agent', { agent_guid: 'ua-1' });
+    assert.deepEqual(result.structuredContent.agent.chosenConnectors, []);
+    assert.doesNotMatch(textOf(result), /Chosen when it was built/);
+  });
+});
+
 test('deploy_agent names Wiro\'s own tasks in the words get_my_agent uses, and the customer\'s as typed', async () => {
   const template = templateRow({
     customskills: [],

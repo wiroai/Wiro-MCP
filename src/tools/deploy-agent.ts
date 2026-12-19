@@ -54,6 +54,7 @@ import {
   type TemplateCustomSkill,
 } from '../utils/agent-config.js';
 import { readTemplateRow, toSkillSummary, toTemplateDetail, type SkillSummary } from '../utils/agent-catalog.js';
+import { CONNECTOR_SLUG, listCatalog } from '../utils/agent-connectors.js';
 import { quotedBlock, quotedSpan } from '../utils/quoted-text.js';
 import { CHAT_SETUP_DESCRIPTION, CHAT_SETUP_MODES, chatSetupLabel } from '../utils/agent-setup.js';
 import { readPayingWallet, type PayingWallet } from '../utils/workspace.js';
@@ -126,6 +127,8 @@ const quoteSchema = z.object({
   credentialsNeeded: z.array(z.object({ key: z.string(), title: z.string() })),
   connectorsSuggested: z.array(z.string()).optional()
     .describe('The connectors the template suggests, or a custom build\'s skills work with, by slug. The deploy connects none of them: connect_agent_connector connects each one afterwards.'),
+  connectorsChosen: z.array(z.string()).optional()
+    .describe('The connectors chosen with connectors, by slug, sorted: the agent keeps them and its Connectors tab lists them first. The deploy connects none of them: connect_agent_connector connects each one afterwards.'),
   customSkills: z.array(quoteCustomSkillSchema).optional(),
   approvalPolicy: quoteApprovalPolicySchema.optional()
     .describe('What custom_skills does to the agent\'s approval policy. Tell the user before they approve.'),
@@ -258,6 +261,15 @@ function suggestedBy(quote: Quote): string {
   return quote.kind === 'template' ? 'the template suggests' : 'its skills work with';
 }
 
+/** The suggested connectors the user did not also choose, so a line never names a connector twice. */
+function suggestedOnly(quote: Quote): string[] {
+  return (quote.connectorsSuggested ?? []).filter(slug => !quote.connectorsChosen?.includes(slug));
+}
+
+function slugList(slugs: readonly string[]): string {
+  return slugs.map(slug => `\`${slug}\``).join(', ');
+}
+
 /** titles names a custom build's skills as people see them. */
 function quoteText(quote: Quote, credentials?: Record<string, unknown>, titles?: ReadonlyMap<string, string>): string {
   const what = quote.kind === 'template'
@@ -283,8 +295,12 @@ function quoteText(quote: Quote, credentials?: Record<string, unknown>, titles?:
   if (quote.kind === 'custom') {
     lines.push(`- Scheduled tasks: a custom build comes with the tasks its skills bring, and every run uses ${AGENT_AI_USAGE}. The deploy result names the tasks that are on, and they can be changed or turned off. A build whose skills bring none gets a starter task, which stays off until it is written and turned on with manage_agent_custom_skill.`);
   }
-  if (quote.connectorsSuggested?.length) {
-    lines.push(`- Connectors ${suggestedBy(quote)}: ${quote.connectorsSuggested.map(slug => `\`${slug}\``).join(', ')}. The deploy connects none of them: connect_agent_connector connects each one afterwards, and list_agent_connectors with a slug shows what the user provides for it.`);
+  if (quote.connectorsChosen?.length) {
+    lines.push(`- Connectors chosen: ${slugList(quote.connectorsChosen)}. The deploy connects none of them: the agent keeps them, its Connectors tab lists them first, and connect_agent_connector connects each one afterwards (list_agent_connectors with a slug shows what the user provides for it).`);
+  }
+  const suggested = suggestedOnly(quote);
+  if (suggested.length > 0) {
+    lines.push(`- ${quote.connectorsChosen?.length ? 'Other connectors' : 'Connectors'} ${suggestedBy(quote)}: ${slugList(suggested)}. The deploy connects none of them: connect_agent_connector connects each one afterwards, and list_agent_connectors with a slug shows what the user provides for it.`);
   }
   // Only the deploy result can say a carried credential is complete: it may need more fields.
   const toProvide = quote.credentialsNeeded.filter(item => !isFilledValue(credentials?.[item.key]));
@@ -338,6 +354,21 @@ function startsCollaborative(agent: AgentDetail): boolean {
   return agent.workspace === 'team' && agent.teamSessionMode === TEAM_CHATS_MODE;
 }
 
+/**
+ * What became of the connectors chosen with the deploy, from the new agent's own row: kept, or not kept by a Wiro
+ * that keeps no choice (its row has no chosenConnectors).
+ */
+function chosenConnectorsText(agent: AgentDetail, quote: Quote): string | null {
+  const chosen = quote.connectorsChosen ?? [];
+  if (chosen.length === 0) return null;
+  const kept = agent.chosenConnectors;
+  if (kept === undefined) {
+    return `Connectors chosen: ${slugList(chosen)}. This Wiro did not keep the choice on the agent, so its Connectors tab does not list them first; connect_agent_connector still connects each one.`;
+  }
+  const missing = chosen.filter(slug => !kept.includes(slug));
+  return `Connectors chosen: ${slugList(chosen)}${missing.length > 0 ? `, of which the agent kept all but ${slugList(missing)}` : ', kept on the agent'}. None is connected yet: connect_agent_connector connects each one, and list_agent_connectors with a slug shows what the user provides.`;
+}
+
 function deployedText(
   agent: AgentDetail,
   quote: Quote,
@@ -377,8 +408,11 @@ function deployedText(
   if (agent.missingCredentials.length > 0) {
     lines.push(`- Missing credentials: ${agent.missingCredentials.map(item => `${item.title} (\`${item.key}\`)`).join(', ')}. Skills that need them fail until they are set.${bindAfterDeployNote(agent.missingCredentials)}`);
   }
-  if (quote.connectorsSuggested?.length) {
-    lines.push(`- Connectors to connect: ${quote.connectorsSuggested.map(slug => `\`${slug}\``).join(', ')}, the ones ${suggestedBy(quote)}. connect_agent_connector connects each one; list_agent_connectors with a slug shows what the user provides.`);
+  const chosenLine = chosenConnectorsText(agent, quote);
+  if (chosenLine) lines.push(`- ${chosenLine}`);
+  const suggested = suggestedOnly(quote);
+  if (suggested.length > 0) {
+    lines.push(`- ${quote.connectorsChosen?.length ? 'Other connectors' : 'Connectors'} to connect: ${slugList(suggested)}, the ones ${suggestedBy(quote)}. connect_agent_connector connects each one; list_agent_connectors with a slug shows what the user provides.`);
   }
   lines.push(`- Dashboard: ${agent.dashboardUrl}`);
   return lines.join('\n');
@@ -403,7 +437,9 @@ export function registerDeployAgent(server: McpServer, client: WiroClient): void
         + 'add on wiro.ai. The '
         + 'agent starts on its own after deployment. Credentials can be added later with set_agent_credentials or, for '
         + 'a Wiro project, bind_agent_project, and outside services connected with connect_agent_connector (the quote '
-        + 'names the connectors a template suggests or a custom build\'s skills work with), but work that needs them does not run until then. A custom build also gets '
+        + 'names the connectors a template suggests or a custom build\'s skills work with), but work that needs them does not run until then. '
+        + 'connectors chooses outside services for the agent, as the build page on wiro.ai does: it connects none of them, '
+        + 'and the agent keeps them to be connected after the deploy. A custom build also gets '
         + 'the scheduled tasks its skills come with; the result names the ones that are on, and they can be changed or '
         + 'turned off. A build whose skills bring none gets a starter task, which stays off until it is written and turned '
         + 'on with manage_agent_custom_skill. The plan (tier) sets the price, which it also includes as AI usage each '
@@ -435,6 +471,8 @@ export function registerDeployAgent(server: McpServer, client: WiroClient): void
           .describe('Optional custom instructions or scheduled tasks added at deployment, or changes to the ones the template comes with. They are checked before the quote.'),
         chat_setup: z.enum(CHAT_SETUP_MODES).optional()
           .describe(`${CHAT_SETUP_DESCRIPTION} Left out, the agent starts with "all". Set it here to deploy an agent for customers with it off from the start; update_agent changes it later.`),
+        connectors: z.array(z.string().min(1).max(30)).max(50).optional()
+          .describe('Optional: connectors to choose for the agent, by slug from list_agent_connectors, such as ["gmail", "notion"], at most 50, as the Connectors step of the build page on wiro.ai picks them. Choosing connects nothing and asks for no key: the agent keeps them, its Connectors tab lists them first, and connect_agent_connector connects each one after the deploy. They are checked against the catalog before the quote. A chat channel such as telegram is not a connector: it is set with credentials.'),
         confirm_charge_usd: z.number().min(0).max(100_000).optional()
           .describe('With confirm: true, the price the user approved, from the quote\'s nextAction (quote.priceUsd). Required to deploy. If a fresh quote no longer matches it, nothing is charged and the new quote is returned.'),
         confirm: z.boolean().default(false)
@@ -502,6 +540,21 @@ export function registerDeployAgent(server: McpServer, client: WiroClient): void
             + 'without admin rights. Nothing was quoted, created or charged. A team admin can deploy it or grant admin '
             + 'rights, or the user can deploy in the personal workspace with a personal project, by its API key or a '
             + 'browser sign-in.');
+        }
+
+        // The connectors to choose, checked as Wiro checks them before it charges anything: slugs of active catalog
+        // connectors, each once and sorted, as the agent keeps them.
+        const connectorsChosen = [...new Set((args.connectors ?? []).map(slug => slug.trim()).filter(Boolean))].sort();
+        const malformed = connectorsChosen.filter(slug => !CONNECTOR_SLUG.test(slug));
+        if (malformed.length > 0) {
+          throw new Error(`Nothing was quoted or deployed: connectors takes catalog slugs such as "gmail", and ${keyList(malformed.map(slug => `"${slug}"`))} ${malformed.length > 1 ? 'are not slugs' : 'is not one'}. list_agent_connectors lists them.`);
+        }
+        if (connectorsChosen.length > 0) {
+          const offered = new Set((await listCatalog(client, {}, extra.signal)).map(connector => connector.slug));
+          const unknown = connectorsChosen.filter(slug => !offered.has(slug));
+          if (unknown.length > 0) {
+            throw new Error(`Nothing was quoted or deployed: ${keyList(unknown)} ${unknown.length > 1 ? 'are not connectors' : 'is not a connector'} the catalog offers. Choose from list_agent_connectors. A chat channel such as telegram is not a connector: credentials set it, here or with set_agent_credentials after the deploy.`);
+          }
         }
 
         let quote: Quote;
@@ -608,6 +661,7 @@ export function registerDeployAgent(server: McpServer, client: WiroClient): void
           };
         }
 
+        if (connectorsChosen.length > 0) quote.connectorsChosen = connectorsChosen;
         const wallet = quoteWallet(payer);
         if (wallet) quote.wallet = wallet;
         if (payer.workspace.kind === 'team') quote.teamSessionMode = TEAM_CHATS_MODE;
@@ -672,6 +726,8 @@ export function registerDeployAgent(server: McpServer, client: WiroClient): void
           ...(args.description ? { description: args.description } : {}),
           ...(args.cover ? { cover: args.cover } : {}),
           ...(args.chat_setup ? { chatsetup: args.chat_setup } : {}),
+          // Only when some are chosen: an agent deploys with none, as before.
+          ...(connectorsChosen.length > 0 ? { connectors: connectorsChosen } : {}),
           ...(custom ? { skills: Object.fromEntries(skillNames.map(name => [name, true])) } : {}),
           ...(credentials && Object.keys(credentials).length > 0 ? { credentials } : {}),
           ...(customSkills.length > 0
@@ -792,6 +848,9 @@ export function registerDeployAgent(server: McpServer, client: WiroClient): void
                 : '')
               + (pausedTasks.length > 0
                 ? ` Paused until skills they need are on: ${pausedTasks.map(task => taskLabel(task.key)).join(', ')}.`
+                : '')
+              + (connectorsChosen.length > 0
+                ? ` ${chosenConnectorsText(agent, quote)}`
                 : ''),
             ...(nextStep ? { nextAction: nextStep } : {}),
           },

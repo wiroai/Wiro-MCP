@@ -881,6 +881,8 @@ export const agentSummarySchema = z.object({
   timezone: z.string().nullable().optional(),
   teamSessionMode: z.string().optional(),
   skills: z.array(z.string()),
+  chosenConnectors: z.array(z.string()).optional()
+    .describe('The connectors chosen for the agent when it was built (the Connectors step of the build page on wiro.ai, or deploy_agent with connectors), by slug. Choosing connects nothing: connect_agent_connector connects each one, and get_my_agent shows which are connected. Left out when Wiro does not say.'),
   createdAt: z.string().optional(),
   updatedAt: z.string().optional(),
   lastActivityAt: z.string().optional()
@@ -985,6 +987,24 @@ function planOf(row: Record<string, unknown>): AgentSubscription | null {
   return price !== null ? { ...plan, amountUsd: price } : plan;
 }
 
+/**
+ * The connectors chosen when the agent was built (Wiro's suggestedconnectors: a list, or its JSON text), sorted and
+ * each once. undefined when the row does not say, as a Wiro from before they were kept answers.
+ */
+export function readChosenConnectors(row: Record<string, unknown>): string[] | undefined {
+  if (!Object.hasOwn(row, 'suggestedconnectors')) return undefined;
+  let value = row.suggestedconnectors;
+  if (typeof value === 'string') {
+    try {
+      value = JSON.parse(value) as unknown;
+    } catch {
+      return [];
+    }
+  }
+  if (!Array.isArray(value)) return [];
+  return [...new Set(value.filter((slug): slug is string => typeof slug === 'string').map(slug => slug.trim()).filter(Boolean))].sort();
+}
+
 /** The compact row used by list_my_agents. */
 export function toAgentSummary(row: Record<string, unknown>): AgentSummary {
   const status = readAgentStatus(row);
@@ -993,6 +1013,7 @@ export function toAgentSummary(row: Record<string, unknown>): AgentSummary {
   const timezone = row.timezone === null ? null : asString(row.timezone);
   const sessionMode = asString(row.teamsessionmode);
   const spend = toAgentSpend(row);
+  const chosenConnectors = readChosenConnectors(row);
   return {
     guid: asString(row.guid) ?? '',
     title: asString(row.title) ?? '',
@@ -1010,6 +1031,7 @@ export function toAgentSummary(row: Record<string, unknown>): AgentSummary {
     ...(timezone !== undefined ? { timezone } : {}),
     ...(sessionMode ? { teamSessionMode: sessionMode } : {}),
     skills: toStringArray(row.skills ?? row.enabledSkills),
+    ...(chosenConnectors !== undefined ? { chosenConnectors } : {}),
     ...timestamps(row, { createdAt: 'createdat', updatedAt: 'updatedat', lastActivityAt: 'lastactivityat' }),
   };
 }
