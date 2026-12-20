@@ -355,7 +355,10 @@ export function withCatalogWay(
 type CatalogBody = ApiEnvelope & { agentconnectors?: unknown };
 type ConnectionsBody = ApiEnvelope & { useragentconnectors?: unknown };
 
-/** The active catalog, as search and category narrow it. */
+/**
+ * The active catalog in full, as search and category narrow it: each connector with how it connects, its tools and
+ * its docs. A caller that needs only slugs and titles reads listCatalogTitles, a small part of this answer.
+ */
 export async function listCatalog(
   client: WiroClient,
   filter: { search?: string; category?: string },
@@ -372,6 +375,30 @@ export async function listCatalog(
     .filter(isPlainObject)
     .map(toCatalogConnector)
     .filter(connector => connector.slug !== '');
+}
+
+/** A catalog connector by its slug and title. */
+export interface CatalogTitle {
+  slug: string;
+  title: string;
+}
+
+/**
+ * The active catalog in short: each connector's slug and title, in the catalog's order. Wiro's short answer
+ * (summary: true) leaves out each connector's tools, Connect card fields and page copy, most of the full answer. A
+ * Wiro that does not know summary answers in full, and the same two fields are read from that.
+ */
+export async function listCatalogTitles(client: WiroClient, signal?: AbortSignal): Promise<CatalogTitle[]> {
+  const body = requireApiSuccess(
+    await client.post<CatalogBody>('/AgentConnector/List', { summary: true }, signal),
+    'The connector catalog could not be read.',
+  );
+  return (Array.isArray(body.agentconnectors) ? body.agentconnectors : [])
+    .filter(isPlainObject)
+    .flatMap((row) => {
+      const slug = text(row.slug);
+      return slug ? [{ slug, title: text(row.title) ?? slug }] : [];
+    });
 }
 
 // Wiro's answer for a slug that names no active connector.

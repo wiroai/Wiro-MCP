@@ -758,7 +758,7 @@ test('list_agent_skills names the Connectors a skill works with, by their catalo
     const lines = textOf(listed).split('\n');
     assert.ok(lines.includes('- **Ads Manager Common Rules** (`util-ads-manager-common`): works with Google Ads (`google-ads`), Meta Ads (`meta-ads`)'), textOf(listed));
     assert.ok(lines.includes('- **Chat Reporting** (`util-chat-markdown-reporting`)'), textOf(listed));
-    assert.equal(fake.called('/AgentConnector/List').length, 1);
+    assert.deepEqual(fake.called('/AgentConnector/List').map(call => call.body), [{ summary: true }]);
 
     const detail = await call(client, 'list_agent_skills', { name: 'util-ads-manager-common' });
     assert.notEqual(detail.isError, true, textOf(detail));
@@ -1125,7 +1125,7 @@ test('deploy_agent checks the chosen connectors against the catalog and quotes t
     const result = await call(client, 'deploy_agent', { template: 'instagram-manager', tier: 'pro', connectors: [' notion', 'instagram', 'gmail', 'notion'] });
     assert.notEqual(result.isError, true, textOf(result));
     assert.equal(fake.called('/UserAgent/Deploy').length, 0);
-    assert.deepEqual(fake.called('/AgentConnector/List')[0].body, {});
+    assert.deepEqual(fake.called('/AgentConnector/List')[0].body, { summary: true });
     const { quote, nextAction } = result.structuredContent;
     assert.deepEqual(quote.connectorsChosen, ['gmail', 'instagram', 'notion']);
     assert.deepEqual(quote.connectorsSuggested, ['instagram', 'meta-ads']);
@@ -1309,7 +1309,7 @@ test('get_my_agent names a chosen connector the catalog no longer offers as one 
   const mixed = reading(['gmail', 'notion', 'old-crm']);
   await withClient(mixed, async client => {
     assert.match(textOf(await call(client, 'get_my_agent', { agent_guid: 'ua-1' })), /^Chosen when it was built: `gmail`, `notion`, `old-crm`\. Choosing connects nothing, and these have no connection yet: `notion`\. connect_agent_connector connects each one, and list_agent_connectors with a slug shows what the user provides\. The catalog no longer offers `old-crm`, so it cannot be connected\.$/m);
-    assert.deepEqual(mixed.called('/AgentConnector/List')[0].body, {});
+    assert.deepEqual(mixed.called('/AgentConnector/List')[0].body, { summary: true });
   });
 
   const gone = reading(['gmail', 'old-crm', 'reddit']);

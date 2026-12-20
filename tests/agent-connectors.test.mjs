@@ -4,7 +4,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { createMcpServer } from '../dist/server.js';
 import { PLAYBOOKS } from '../dist/playbooks.js';
-import { toAgentConnection, toCatalogConnector } from '../dist/utils/agent-connectors.js';
+import { listCatalogTitles, toAgentConnection, toCatalogConnector } from '../dist/utils/agent-connectors.js';
 
 const AGENT = 'ua-connectors';
 const NOW = Math.floor(Date.now() / 1000);
@@ -372,6 +372,27 @@ test('list_agent_connectors lists the catalog with how each one connects, and th
     assert.deepEqual(result.structuredContent.nextAction, { tool: 'list_agent_connectors', arguments: { name: 'serper' }, reason: 'See what Serper needs before asking the user for it.' });
     assert.equal(one.paths().includes('/UserAgent/ConnectorList'), false);
   });
+});
+
+test('listCatalogTitles reads the catalog in short and keeps each connector\'s slug and title', async () => {
+  // A short row, and a full one as a Wiro without summary answers: the same two fields come from either.
+  const rows = [
+    { slug: 'serper', title: 'Serper', description: 'Web search', category: 'data', iconurl: 'https://cdn.example/serper.png', sortorder: 1 },
+    structuredClone(FACEBOOK),
+    { slug: 'untitled' },
+    { title: 'No slug' },
+    'not a row',
+  ];
+  const fake = fakeClient({ '/AgentConnector/List': { result: true, errors: [], agentconnectors: rows } });
+  assert.deepEqual(await listCatalogTitles(fake), [
+    { slug: 'serper', title: 'Serper' },
+    { slug: 'facebook-pages', title: 'Facebook Pages' },
+    { slug: 'untitled', title: 'untitled' },
+  ]);
+  assert.deepEqual(fake.called('/AgentConnector/List').map(call => call.body), [{ summary: true }]);
+
+  const unread = fakeClient({ '/AgentConnector/List': { result: false, errors: [] } });
+  await assert.rejects(listCatalogTitles(unread), { message: 'The connector catalog could not be read.' });
 });
 
 test('list_agent_connectors with name shows the Connect card, where each value comes from, account choices, tools and setup', async () => {

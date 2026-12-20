@@ -20,7 +20,7 @@ import {
   type SkillSummary,
 } from '../utils/agent-catalog.js';
 import { loadSkillRegistry, registryTitles } from '../utils/agent-config.js';
-import { connectorLabel, listCatalog, readConnector } from '../utils/agent-connectors.js';
+import { connectorLabel, listCatalogTitles, readConnector } from '../utils/agent-connectors.js';
 import { AGENT_AI_USAGE, skillLabel, toStringArray } from '../utils/user-agent.js';
 import { nextActionSchema, strictInput } from './schemas.js';
 
@@ -72,7 +72,7 @@ async function connectorCatalog(
   signal: AbortSignal,
 ): Promise<Map<string, { slug: string; title: string }> | null> {
   if (!skills.some(skill => skill.suggestedConnectors?.length)) return null;
-  const catalog = await listCatalog(client, {}, signal).catch(() => null);
+  const catalog = await listCatalogTitles(client, signal).catch(() => null);
   return catalog ? new Map(catalog.map(connector => [connector.slug, { slug: connector.slug, title: connector.title }])) : null;
 }
 

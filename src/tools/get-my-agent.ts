@@ -9,7 +9,7 @@ import {
   connectionSchema,
   connectionStateText,
   connectorLabel,
-  listCatalog,
+  listCatalogTitles,
   listConnections,
   type AgentConnection,
 } from '../utils/agent-connectors.js';
@@ -175,7 +175,7 @@ export function registerGetMyAgent(server: McpServer, client: WiroClient): void 
         // Only for chosen connectors with no connection: the catalog says which ones it still offers. Without it, the
         // line names them all as left to connect.
         const offered = unconnectedChosen(agent.chosenConnectors, connections).length > 0
-          ? await listCatalog(client, {}, extra.signal).then(
+          ? await listCatalogTitles(client, extra.signal).then(
             rows => new Set(rows.map(row => row.slug)),
             (error: unknown) => {
               if (extra.signal.aborted) throw error;

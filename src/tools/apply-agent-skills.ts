@@ -35,7 +35,7 @@ import {
   type CustomSkillEntry,
   type SkillRegistry,
 } from '../utils/agent-config.js';
-import { connectionOf, connectorLabel, isLiveConnection, listCatalog, listConnections } from '../utils/agent-connectors.js';
+import { connectionOf, connectorLabel, isLiveConnection, listCatalogTitles, listConnections } from '../utils/agent-connectors.js';
 import { AGENT_AI_USAGE, bindProjectStep, outcomeUnknown, skillLabel, skillOffTasksNote, WIRO_PROJECT_CREDENTIAL } from '../utils/user-agent.js';
 import { DEFAULT_WAIT_SECONDS } from '../utils/poll.js';
 import { isPlainTeamMember, teamAgentBillingRefused } from '../utils/workspace.js';
@@ -170,7 +170,7 @@ async function connectorsToConnect(
   if (slugs.length === 0) return [];
   const [connections, catalog] = await Promise.all([
     listConnections(client, agentGuid, signal).catch(() => null),
-    listCatalog(client, {}, signal).catch(() => null),
+    listCatalogTitles(client, signal).catch(() => null),
   ]);
   if (!connections) return null;
   const titles = catalog ? new Map(catalog.map(connector => [connector.slug, connector.title])) : null;
