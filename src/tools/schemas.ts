@@ -406,6 +406,12 @@ export const modelChangesOutputSchema = {
       from: changePricesSchema,
       to: changePricesSchema,
     }).loose()),
+    rates: z.array(z.object({
+      settings: z.string().describe('The settings this price is for, such as "resolution 1080p"; empty for a model with one price.'),
+      unit: z.string().describe('What the price counts, such as "set when the run ends" or "per conversation turn".'),
+      percent: z.number().describe('The percent this price moves by. It is worked out by the run, so it has no number before one.'),
+      note: z.string().optional().describe('The rates the run is priced by from the change, as the model page writes them, when the change rewrites them.'),
+    }).loose()).describe('Prices the run works out (a reported price, a live session\'s turns) that move by a percent.'),
   }).loose()),
   retiring: z.array(changeModelSchema.extend({
     retiresAt: z.string().describe('When new runs start being refused, ISO 8601 in UTC.'),

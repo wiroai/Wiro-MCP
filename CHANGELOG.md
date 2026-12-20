@@ -3,6 +3,16 @@
 Notable changes to `@wiro-ai/wiro-mcp`. Releases before 2.0.0 are described on the
 [GitHub Releases](https://github.com/wiroai/Wiro-MCP/releases) page.
 
+## 2.9.0 (2026-12-20)
+
+### Added
+
+- `list_model_changes` lists a change's prices that the run works out (a price set when the run ends, a live session's
+  turns) by the percent they move: "resolution 1080p: the price set when the run ends goes up by 25%", with the new
+  rates when the change rewrites them. The structured result has them as `rates` (`settings`, `unit`, `percent`,
+  `note`). The Wiro API lists them in `Tool/Changes` from its 2026-12-20 release; an older one answers without them
+  and the list is as before.
+
 ## 2.8.2 (2026-12-20)
 
 ### Changed

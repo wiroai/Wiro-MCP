@@ -303,6 +303,17 @@ export interface ModelPriceChangeRow {
   to: { price?: number; priceExtra?: number; priceInput?: number };
 }
 
+/**
+ * A price the run works out (a reported price, a live session's turns), which a change moves by a percent: the option's
+ * settings, its price method, the percent, and the option's note when the change rewrote its rates.
+ */
+export interface ModelPriceChangeRate {
+  inputs: Record<string, string | number>;
+  priceMethod: string;
+  percent: number;
+  note?: string;
+}
+
 /** A price change: scheduled (it takes effect at effectivetime) or applied (it took effect then). */
 export interface ModelPriceChange extends ModelChangeModel {
   id: string;
@@ -311,6 +322,8 @@ export interface ModelPriceChange extends ModelChangeModel {
   percent: number | null;
   direction: 'increase' | 'decrease' | 'mixed';
   prices: ModelPriceChangeRow[];
+  /** The prices the run works out that the change moves; a Wiro API from before them leaves it out. */
+  rates?: ModelPriceChangeRate[];
 }
 
 /** A model being retired: new runs are refused from retiretime. */
