@@ -32,8 +32,6 @@ export const studioRunSchema = z.object({
     sizeBytes: z.number().nullable().optional(),
   })),
   text: z.string().optional(),
-  warnings: z.array(z.string()).optional()
-    .describe('What the run changed or left out in its inputs so the model could read them, one line each starting with "Warning: ". Present only when something was changed; never part of text.'),
   prompt: z.string().optional(),
   costUsd: z.number().nullable().optional(),
   createdAt: z.string().optional(),
@@ -41,7 +39,18 @@ export const studioRunSchema = z.object({
   elapsedSeconds: z.number().nullable().optional(),
 }).loose();
 
-export type StudioRun = z.infer<typeof studioRunSchema>;
+/** A run as this server reads it. Its warnings show in the text only: structuredStudioRun leaves them out. */
+export type StudioRun = z.infer<typeof studioRunSchema> & { warnings?: string[] };
+
+/**
+ * A run as a result's structured content gives it, without its warnings. A client keeps the output schema it listed,
+ * and a run listed before this version refused a key it did not know, so this version shows them in the text only.
+ */
+export function structuredStudioRun(run: StudioRun): StudioRun {
+  if (!Object.hasOwn(run, 'warnings')) return run;
+  const { warnings: _warnings, ...rest } = run;
+  return rest;
+}
 
 const TERMINAL_RUN_STATUSES = new Set(['task_postprocess_end', 'task_cancel', 'task_kill', 'task_killed']);
 const MAX_RUN_OUTPUTS = 20;

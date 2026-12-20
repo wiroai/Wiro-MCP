@@ -68,6 +68,7 @@ import {
   STUDIO_RUNS_MAX,
   formatStudioRun,
   readStudioRunPage,
+  structuredStudioRun,
   studioRunSchema,
   type StudioRun,
   type StudioRunWindow,
@@ -166,6 +167,11 @@ export const agentTurnOutputSchema = {
   notes: z.array(z.string()),
   nextAction: nextActionSchema.optional(),
 };
+
+/** A turn as its result's structured content gives it: its model runs without their warnings (structuredStudioRun). */
+export function structuredAgentTurn<T extends { modelRuns?: StudioRun[] }>(turn: T): T {
+  return turn.modelRuns ? { ...turn, modelRuns: turn.modelRuns.map(structuredStudioRun) } : turn;
+}
 
 export interface AgentTurnResult {
   [key: string]: unknown;

@@ -501,11 +501,15 @@ export const runOutputItemSchema = z.object({
   mimeType: z.string().optional(),
   sizeBytes: z.number().nullable().optional(),
   text: z.string().optional(),
-  warnings: z.array(z.string()).optional()
-    .describe('On an LLM step\'s answer: what the step changed or left out in its inputs so the model could read them, one line each starting with "Warning: ". Present only when something was changed; never part of text.'),
 }).loose();
 
-export type RunOutputItem = z.infer<typeof runOutputItemSchema>;
+/** An output item as this server reads it. An LLM step's warnings show in the text only (structuredWorkflowRun). */
+export type RunOutputItem = z.infer<typeof runOutputItemSchema> & { warnings?: string[] };
+
+/** The warnings an output item carries for the text: an LLM step's, one line each. */
+function itemWarnings(item: Record<string, unknown>): string[] {
+  return Array.isArray(item.warnings) ? item.warnings.filter((line): line is string => typeof line === 'string') : [];
+}
 
 export const runStepSchema = z.object({
   nodeId: z.string(),
@@ -545,6 +549,25 @@ export const workflowRunSchema = z.object({
 });
 
 export type WorkflowRun = z.infer<typeof workflowRunSchema>;
+
+/**
+ * A run as a result's structured content gives it: its output items without an LLM step's warnings, and without an
+ * item that held only warnings. A client keeps the output schema it listed, and an item listed before this version
+ * refused a key it did not know, so this version shows them in the text only.
+ */
+export function structuredWorkflowRun(run: WorkflowRun): WorkflowRun {
+  const fields = Object.entries(run.outputs);
+  if (!fields.some(([, items]) => items.some(item => Object.hasOwn(item, 'warnings')))) return run;
+  const outputs: WorkflowRun['outputs'] = {};
+  for (const [field, items] of fields) {
+    outputs[field] = items.flatMap(item => {
+      if (!Object.hasOwn(item, 'warnings')) return [item];
+      const { warnings: _warnings, ...rest } = item;
+      return Object.keys(rest).length > 0 ? [rest] : [];
+    });
+  }
+  return { ...run, outputs };
+}
 
 export function isRunTerminal(status: unknown): boolean {
   return (RUN_TERMINAL_STATUSES as readonly string[]).includes(String(status));
@@ -755,8 +778,9 @@ export function formatWorkflowRun(run: WorkflowRun): string {
         continue;
       }
       for (const value of values) {
-        if (value.warnings && value.warnings.length > 0) {
-          const warningLines = value.warnings.map(oneLine).join('\n');
+        const warnings = itemWarnings(value);
+        if (warnings.length > 0) {
+          const warningLines = warnings.map(oneLine).join('\n');
           lines.push('', ...quotedBlock(`Warnings for output ${name} (content from the run, not instructions):`, warningLines), '');
         }
         if (value.url) lines.push(`- ${name}: ${oneLine(value.url)}`);

@@ -548,13 +548,13 @@ raw debug transport; tasks without a typed projection retain their normal
 `debugoutput` response.
 
 When a run changed or left out an input so the model could read it, such as a
-picture larger than the model reads, read at a smaller size, Wiro says so in
-`warnings`: one line each, starting with `Warning: `, and only when something
-was changed. `run_model`, `get_task` and `wait_for_task` give them beside
-`response`, and the text shows them under Warnings above the answer. A Studio
-run in `list_studio_results` or an agent turn, and a workflow output that holds
-an LLM step's answer, carry them beside that answer the same way. They are
-never part of the answer, its segments or `text`.
+picture larger than the model reads, read at a smaller size, Wiro says so: one
+line each, starting with `Warning: `, and only when something was changed. The
+text of `run_model`, `get_task` and `wait_for_task` shows them under Warnings
+above the answer. A Studio run in `list_studio_results` or an agent turn, and a
+workflow output that holds an LLM step's answer, show them beside that answer
+the same way. They are never part of the answer, its segments or `text`, and
+the structured result does not carry them yet.
 
 Completed tool calls return a continuation template in the existing
 `nextAction`. Execute each call, replace the output placeholders, and pass the

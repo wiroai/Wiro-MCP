@@ -2,7 +2,13 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import type { WiroClient } from '../client.js';
 import { errorResult } from '../utils/api.js';
-import { formatStudioRun, readStudioRunPage, STUDIO_RUNS_MAX, studioRunSchema } from '../utils/studio-runs.js';
+import {
+  formatStudioRun,
+  readStudioRunPage,
+  structuredStudioRun,
+  STUDIO_RUNS_MAX,
+  studioRunSchema,
+} from '../utils/studio-runs.js';
 import { nextActionSchema, strictInput } from './schemas.js';
 
 function parseSince(value: string | undefined): number | undefined {
@@ -76,7 +82,7 @@ export function registerListStudioResults(server: McpServer, client: WiroClient)
         return {
           content: [{ type: 'text' as const, text: lines.join('\n') }],
           structuredContent: {
-            runs,
+            runs: runs.map(structuredStudioRun),
             count: runs.length,
             running,
             ...(page.mayMissOlder ? { mayMissOlder: true } : {}),

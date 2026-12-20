@@ -7,7 +7,7 @@ import {
   resolveAgentTarget,
   resolveReadSession,
 } from '../utils/agent-targets.js';
-import { agentTurnOutputSchema, collectTurn, turnContent } from '../utils/agent-turns.js';
+import { agentTurnOutputSchema, collectTurn, structuredAgentTurn, turnContent } from '../utils/agent-turns.js';
 import { DEFAULT_WAIT_SECONDS, MAX_WAIT_SECONDS } from '../utils/poll.js';
 import { carriedAttachedWorkflow } from '../utils/workflow-agent.js';
 import { strictInput } from './schemas.js';
@@ -84,7 +84,7 @@ export function registerGetAgentMessage(server: McpServer, client: WiroClient): 
         });
         return {
           content: turnContent(target, turn),
-          structuredContent: turn,
+          structuredContent: structuredAgentTurn(turn),
         };
       } catch (error) {
         return errorResult(error);
