@@ -488,6 +488,7 @@ test('apply_agent_skills names the Connectors the skills it turned on work with 
       reason: 'See how this connector connects before asking the user for anything; connect_agent_connector connects it.',
     });
     assert.deepEqual(fake.called('/UserAgent/ConnectorList').map(call => call.body), [{ useragentguid: AGENT }]);
+    assert.deepEqual(fake.called('/AgentConnector/List').map(call => call.body), [{ summary: true }]);
   });
 });
 

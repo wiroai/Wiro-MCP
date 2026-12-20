@@ -3,6 +3,16 @@
 Notable changes to `@wiro-ai/wiro-mcp`. Releases before 2.0.0 are described on the
 [GitHub Releases](https://github.com/wiroai/Wiro-MCP/releases) page.
 
+## 2.8.2 (2026-12-20)
+
+### Changed
+
+- `get_my_agent`, `deploy_agent`, `apply_agent_skills` and `list_agent_skills` read the connector catalog in short
+  (`AgentConnector/List` with `summary: true`): each connector's slug and title, all they use. On today's catalog of 52
+  connectors that is about 16 KB instead of about 930 KB. `list_agent_connectors` still reads it in full, with how each
+  connector connects and its tools. A Wiro that does not know `summary` answers in full, and the same two fields are
+  read from that.
+
 ## 2.8.1 (2026-12-20)
 
 ### Fixed

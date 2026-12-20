@@ -54,7 +54,7 @@ import {
   type TemplateCustomSkill,
 } from '../utils/agent-config.js';
 import { readTemplateRow, toSkillSummary, toTemplateDetail, type SkillSummary } from '../utils/agent-catalog.js';
-import { CONNECTOR_SLUG, listCatalog } from '../utils/agent-connectors.js';
+import { CONNECTOR_SLUG, listCatalogTitles } from '../utils/agent-connectors.js';
 import { quotedBlock, quotedSpan } from '../utils/quoted-text.js';
 import { CHAT_SETUP_DESCRIPTION, CHAT_SETUP_MODES, chatSetupLabel } from '../utils/agent-setup.js';
 import { readPayingWallet, type PayingWallet } from '../utils/workspace.js';
@@ -557,7 +557,7 @@ export function registerDeployAgent(server: McpServer, client: WiroClient): void
           throw new Error(`Nothing was quoted or deployed: connectors takes at most ${MAX_CHOSEN_CONNECTORS} different connectors, and this list names ${connectorsChosen.length}.`);
         }
         if (connectorsChosen.length > 0) {
-          const offered = new Set((await listCatalog(client, {}, extra.signal)).map(connector => connector.slug));
+          const offered = new Set((await listCatalogTitles(client, extra.signal)).map(connector => connector.slug));
           const unknown = connectorsChosen.filter(slug => !offered.has(slug));
           if (unknown.length > 0) {
             throw new Error(`Nothing was quoted or deployed: ${keyList(unknown)} ${unknown.length > 1 ? 'are not connectors' : 'is not a connector'} the catalog offers. Choose from list_agent_connectors. A chat channel such as telegram is not a connector: credentials set it, here or with set_agent_credentials after the deploy.`);
