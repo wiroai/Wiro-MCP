@@ -130,6 +130,8 @@ test('a price of a fraction of a cent keeps the digits that tell its before and 
           { inputs: { tier: 'c' }, priceMethod: 'per-total-token', from: { price: 3e-7 }, to: { price: 3.6e-7 } },
           { inputs: { tier: 'd' }, priceMethod: 'per-total-token', from: { price: 0.0000123456 }, to: { price: 0.00001235 } },
           { inputs: { tier: 'e' }, priceMethod: 'per-total-token', from: { price: 0.00001 }, to: { price: 0.0000098 } },
+          { inputs: { tier: 'f' }, priceMethod: 'per-total-token', from: { price: 0.0000125 }, to: { price: 0.000015625 } },
+          { inputs: { tier: 'g' }, priceMethod: 'per-total-token', from: { price: 0.0000123456 }, to: { price: 0.0000123461 } },
         ],
       },
       {
@@ -144,8 +146,11 @@ test('a price of a fraction of a cent keeps the digits that tell its before and 
     assert.ok(text.includes('  - tier a: $0.0000025 → $0.000003 per input and output token'), text);
     assert.ok(text.includes('  - tier b: $0.0000015 → $0.0000018 per input and output token'), text);
     assert.ok(text.includes('  - tier c: $0.0000003 → $0.00000036 per input and output token'), text);
-    assert.ok(text.includes('  - tier d: $0.000012346 → $0.00001235 per input and output token'), 'more decimals while the two read the same');
+    assert.ok(text.includes('  - tier d: $0.000012346 → $0.00001235 per input and output token'), text);
     assert.ok(text.includes('  - tier e: $0.00001 → $0.0000098 per input and output token'), text);
+    // A new price keeps 5 significant digits, and every one of them shows.
+    assert.ok(text.includes('  - tier f: $0.0000125 → $0.000015625 per input and output token'), text);
+    assert.ok(text.includes('  - tier g: $0.0000123456 → $0.0000123461 per input and output token'), 'more decimals while the two read the same');
     assert.ok(text.includes('  - $0.000585 → $0.0006727 per second of run time'), text);
     assert.doesNotMatch(text, /\de[-+]\d/, 'no price in exponent notation');
     assert.doesNotMatch(text, /\$0 /, 'no price of a fraction of a cent reads $0');

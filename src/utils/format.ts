@@ -1261,9 +1261,15 @@ export function discountPercent(model: Pick<ToolListItem, 'discount'>): number |
   return Number.isFinite(value) && value > 0 && value <= 100 ? Math.round(value * 100) / 100 : null;
 }
 
-/** A USD amount with up to 6 decimals and no trailing zeros. */
+/**
+ * A USD amount with no trailing zeros and no exponent: 6 decimals, more under a cent so its first 5 significant digits
+ * show ($0.0010925, $0.000015625), 12 at most. Wiro moves a price by the percent asked and keeps 5 significant digits.
+ */
 export function formatPrice(price: number): string {
-  return parseFloat(price.toFixed(6)).toString();
+  const decimals = price === 0 || !Number.isFinite(price)
+    ? 6
+    : Math.min(12, Math.max(6, 4 - Math.floor(Math.log10(Math.abs(price)))));
+  return price.toFixed(decimals).replace(/0+$/, '').replace(/\.$/, '');
 }
 
 export function formatSize(sizeStr: string): string {

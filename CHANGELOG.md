@@ -3,6 +3,16 @@
 Notable changes to `@wiro-ai/wiro-mcp`. Releases before 2.0.0 are described on the
 [GitHub Releases](https://github.com/wiroai/Wiro-MCP/releases) page.
 
+## 2.8.1 (2026-12-20)
+
+### Fixed
+
+- A price under a cent shows its first 5 significant digits wherever a tool writes a price (`search_models`,
+  `get_model_schema`, `list_model_changes`, run estimates), with no trailing zeros and no exponent: $0.0010925, not
+  $0.001093. Wiro moves a price by exactly the percent of a price change and keeps 5 significant digits of it, such as
+  $0.00095 +15% = $0.0010925. `list_model_changes` still adds decimals while a price before and after would read the
+  same.
+
 ## 2.8.0 (2026-12-19)
 
 ### Added

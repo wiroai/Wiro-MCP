@@ -42,10 +42,10 @@ function settingsText(inputs: ModelPriceChangeRow['inputs']): string {
   }).join(', ');
 }
 
-// formatPrice's 6 decimals suit a price per run, but a price change can be a fraction of a micro-dollar: a price per
-// token is about $0.000001, and Wiro keeps a new unit price to 4 significant digits. With 6 decimals two such prices
-// read the same, or one reads $0. So a line's two prices take the decimals that show 4 significant digits of each,
-// and more while the two still read the same, up to 12: priceLines counts prices closer than 1e-12 as unchanged.
+// A price change can be a fraction of a micro-dollar: a price per token is about $0.000001, and Wiro moves a price by
+// the percent asked and keeps 5 significant digits of it. So a line's two prices take the decimals that show 5
+// significant digits of each, as formatPrice does, and more while the two still read the same, up to 12: priceLines
+// counts prices closer than 1e-12 as unchanged.
 const MIN_DECIMALS = 6;
 const MAX_DECIMALS = 12;
 
@@ -53,10 +53,10 @@ function isPrice(value: number | undefined): value is number {
   return typeof value === 'number' && Number.isFinite(value);
 }
 
-/** The decimals that show a price's first 4 significant digits: 6 from $0.001 up, more below it. */
+/** The decimals that show a price's first 5 significant digits: 6 from a cent up, more below it. */
 function decimalsFor(value: number): number {
   if (value === 0) return MIN_DECIMALS;
-  return Math.min(MAX_DECIMALS, Math.max(MIN_DECIMALS, 3 - Math.floor(Math.log10(Math.abs(value)))));
+  return Math.min(MAX_DECIMALS, Math.max(MIN_DECIMALS, 4 - Math.floor(Math.log10(Math.abs(value)))));
 }
 
 /** "$0.36", "$0.0000025": at most `decimals` decimals, no trailing zeros and no exponent; "?" when there is no price. */
