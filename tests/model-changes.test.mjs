@@ -252,3 +252,46 @@ test('the client posts an empty body to /Tool/Changes', async () => {
     globalThis.fetch = original;
   }
 });
+
+test('a price the run works out is listed by the percent it moves, with its new rates, before the fixed prices', async () => {
+  const seed = { modelid: '1920', title: 'Seed 2.1 Turbo Uncensored', slugowner: 'bytedance', slugproject: 'seed-v2-1-turbo-uncensored', cleanslugowner: 'bytedance', cleanslugproject: 'seed-v2-1-turbo-uncensored' };
+  const wan = { modelid: '1972', title: 'Wan 3.0 Uncensored', slugowner: 'wiro-partners', slugproject: 'wan-3-0-uncensored', cleanslugowner: 'wiro-partners', cleanslugproject: 'wan-3-0-uncensored' };
+  const live = { modelid: '2095', title: 'Live Voice', slugowner: 'alibaba', slugproject: 'live-voice', cleanslugowner: 'alibaba', cleanslugproject: 'live-voice' };
+  const answer = {
+    result: true,
+    errors: [],
+    retiring: [],
+    pricechanges: [
+      {
+        ...seed, id: '80', effectivetime: AT, status: 'scheduled', percent: 25, direction: 'increase', prices: [],
+        rates: [{ inputs: {}, priceMethod: 'reported-price', percent: 25, note: 'Input: $0.625 per million tokens. Output: $3.125 per million tokens.' }],
+      },
+      {
+        ...wan, id: '81', effectivetime: AT, status: 'scheduled', percent: 25, direction: 'increase',
+        prices: [{ inputs: { resolution: '480p' }, priceMethod: 'per-run', from: { price: 0.25 }, to: { price: 0.31 } }],
+        rates: [{ inputs: { resolution: '1080p' }, priceMethod: 'reported-price', percent: 25 }],
+      },
+      {
+        ...live, id: '82', effectivetime: AT - DAY, status: 'applied', percent: -10, direction: 'decrease', prices: [],
+        rates: [{ inputs: {}, priceMethod: 'per-realtime-turn', percent: -10 }],
+      },
+      // An older Wiro answers without rates.
+      { ...video, id: '83', effectivetime: AT, status: 'scheduled', percent: 20, direction: 'increase', prices: [{ inputs: {}, priceMethod: 'per-run', from: { price: 0.3 }, to: { price: 0.36 } }] },
+    ],
+  };
+  await withClient({ modelChanges: async () => answer }, async client => {
+    const result = await client.callTool({ name: 'list_model_changes', arguments: {} });
+    assert.equal(result.isError, undefined);
+    const text = result.content[0].text;
+    assert.ok(text.includes('- **Seed 2.1 Turbo Uncensored** (`bytedance/seed-v2-1-turbo-uncensored`): new prices from 2026-12-12 15:00 UTC (+25%)\n  - the price set when the run ends goes up by 25% (new rates: Input: $0.625 per million tokens. Output: $3.125 per million tokens.)'), text);
+    assert.ok(text.includes('(+25%)\n  - resolution 1080p: the price set when the run ends goes up by 25%\n  - resolution 480p: $0.25 → $0.31 per run'), 'the rate comes before the fixed prices');
+    assert.ok(text.includes('new prices since 2026-12-11 15:00 UTC (-10%)\n  - the price per conversation turn goes down by 10%'), text);
+    assert.doesNotMatch(text, /reported-price|per-realtime-turn|margin/, 'no method id and no margin reaches the text');
+    const data = result.structuredContent;
+    const byModel = Object.fromEntries(data.priceChanges.map(change => [change.model, change]));
+    assert.deepEqual(byModel['bytedance/seed-v2-1-turbo-uncensored'].rates, [{ settings: '', unit: 'set when the run ends', percent: 25, note: 'Input: $0.625 per million tokens. Output: $3.125 per million tokens.' }]);
+    assert.deepEqual(byModel['wiro-partners/wan-3-0-uncensored'].rates, [{ settings: 'resolution 1080p', unit: 'set when the run ends', percent: 25 }]);
+    assert.deepEqual(byModel['alibaba/live-voice'].rates, [{ settings: '', unit: 'per conversation turn', percent: -10 }]);
+    assert.deepEqual(byModel['wiro/uncensored-video'].rates, [], 'an answer without rates lists none');
+  });
+});

@@ -1,7 +1,7 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import type { WiroClient } from '../client.js';
-import type { ModelChangeModel, ModelPriceChange, ModelPriceChangeRow, ModelRetirement } from '../types.js';
+import type { ModelChangeModel, ModelPriceChange, ModelPriceChangeRate, ModelPriceChangeRow, ModelRetirement } from '../types.js';
 import { formatPrice, priceUnitWords } from '../utils/format.js';
 import { modelChangesOutputSchema, strictInput } from './schemas.js';
 
@@ -106,6 +106,23 @@ function priceLines(row: ModelPriceChangeRow): string[] {
   return lines;
 }
 
+/**
+ * A price the run works out moves by a percent: "resolution 1080p: the price set when the run ends goes up by 25%", with
+ * the option's new rates when the change rewrote them. Such a price has no number before a run, so the line has none.
+ */
+function rateLine(rate: ModelPriceChangeRate): string | null {
+  const percent = Number(rate.percent);
+  if (!Number.isFinite(percent) || percent === 0) return null;
+  const settings = settingsText(rate.inputs);
+  const unit = priceUnitWords(rate.priceMethod) ?? '';
+  const note = typeof rate.note === 'string' && rate.note.trim() ? ` (new rates: ${rate.note.trim()})` : '';
+  return `${settings ? `${settings}: ` : ''}the price${unit ? ` ${unit}` : ''} goes ${percent > 0 ? 'up' : 'down'} by ${formatPrice(Math.abs(percent))}%${note}`;
+}
+
+function ratesOf(change: ModelPriceChange): ModelPriceChangeRate[] {
+  return Array.isArray(change.rates) ? change.rates : [];
+}
+
 function priceChangeEntry(change: ModelPriceChange) {
   return {
     model: slugOf(change),
@@ -119,6 +136,12 @@ function priceChangeEntry(change: ModelPriceChange) {
       unit: priceUnitWords(row.priceMethod) ?? '',
       from: row.from ?? {},
       to: row.to ?? {},
+    })),
+    rates: ratesOf(change).map(rate => ({
+      settings: settingsText(rate.inputs),
+      unit: priceUnitWords(rate.priceMethod) ?? '',
+      percent: Number(rate.percent),
+      ...(typeof rate.note === 'string' && rate.note.trim() ? { note: rate.note.trim() } : {}),
     })),
   };
 }
@@ -138,7 +161,8 @@ function changeLines(change: ModelPriceChange): string[] {
   const head = change.status === 'applied'
     ? `- **${change.title || slugOf(change)}** (\`${slugOf(change)}\`): new prices since ${when}${move ? ` (${move})` : ''}`
     : `- **${change.title || slugOf(change)}** (\`${slugOf(change)}\`): new prices from ${when}${move ? ` (${move})` : ''}`;
-  return [head, ...(change.prices ?? []).flatMap(priceLines).map(line => `  - ${line}`)];
+  const rates = ratesOf(change).map(rateLine).filter((line): line is string => line !== null);
+  return [head, ...rates.map(line => `  - ${line}`), ...(change.prices ?? []).flatMap(priceLines).map(line => `  - ${line}`)];
 }
 
 function retirementLine(model: ModelRetirement): string {
