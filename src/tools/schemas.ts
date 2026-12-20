@@ -224,16 +224,21 @@ export const taskOutputSchema = z.object({
   usage: taskUsageSchema.optional(),
 });
 
-export const taskResultOutputSchema = {
+// run_model's, get_task's and wait_for_task's result. The top object is loose (no additionalProperties: false in the
+// listing), as get_model_schema's is: a client keeps the output schema it listed, so one that lists this version
+// also takes a key a later version adds at the top (tests/output-schema-new-keys.test.mjs).
+export const taskResultOutputSchema = z.object({
   state: taskStateSchema,
   task: taskReferenceSchema,
   outputs: z.array(taskOutputSchema),
   response: z.string().optional(),
+  warnings: z.array(z.string()).optional()
+    .describe('What the run changed or left out in its inputs so the model could read them, such as a picture larger than the model reads, read at a smaller size: one line each, starting with "Warning: ". Present only when something was changed. Never part of the answer in response, text or segments. Tell the user with the answer.'),
   error: z.string().optional(),
   nextAction: nextActionSchema.optional(),
   reused: z.boolean().optional()
     .describe('True when run_model continued the task of an identical earlier call whose answer did not reach the client, instead of starting and billing a new task.'),
-};
+}).loose();
 
 const taskListItemOutputSchema = taskOutputSchema.omit({
   text: true,

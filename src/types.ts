@@ -102,6 +102,8 @@ export interface TaskOutputRawContent {
   segments?: TaskSegment[] | null;
   finishreason?: TaskFinishReason | null;
   usage?: TaskUsage | null;
+  /** What the run changed or left out in its inputs, one line each starting with "Warning: "; absent when nothing was. */
+  warnings?: string[] | null;
 }
 
 export interface TaskOutput {

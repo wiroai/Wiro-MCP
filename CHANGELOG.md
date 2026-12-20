@@ -3,6 +3,27 @@
 Notable changes to `@wiro-ai/wiro-mcp`. Releases before 2.0.0 are described on the
 [GitHub Releases](https://github.com/wiroai/Wiro-MCP/releases) page.
 
+## 2.10.0 (2026-12-20)
+
+### Added
+
+- An LLM run's warnings: what the run changed or left out in its inputs so the model could read them, such as a
+  picture larger than the model reads, read at a smaller size ("Warning: picture 1 is 1728x2304 and the model reads
+  pictures up to about 0.8 megapixels, so it was read at 756x1008."). Wiro gives them beside the answer from its
+  2026-12-20 release, one line each and only when something was changed. `run_model`, `get_task` and `wait_for_task`
+  show them under Warnings above the answer, with a line asking the assistant to tell the user, and give them as
+  `warnings` beside `response`. A Studio run (`list_studio_results`, an agent turn's model runs) and a workflow output
+  that holds an LLM step's answer carry them beside that answer. They are never part of the answer, its segments or
+  `text`, so a program that reads the answer reads the same as before. On a run sent with only `prompt`, some models
+  give the same line as the first line of the answer instead, and there are no `warnings`.
+
+### Changed
+
+- `run_model`, `get_task` and `wait_for_task` list a loose top-level output object, as `get_model_schema` does since
+  2.2.0, and so do a Studio run and a workflow output item: a client that listed this version takes a key a later
+  version adds there. A client that listed the tools under an earlier version refuses a result with `warnings` until it
+  lists them again (in Claude Code, `/mcp` and reconnect); a result without warnings is the same as in 2.9.0.
+
 ## 2.9.0 (2026-12-20)
 
 ### Added

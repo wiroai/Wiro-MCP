@@ -27,6 +27,7 @@ import {
   normalizeTaskRawContent,
 } from './task-segments.js';
 import { isProtectedPiiLevel, type PiiLevel } from './pii.js';
+import { outputWarnings } from './run-warnings.js';
 
 export type TaskState =
   | 'submitted'
@@ -80,6 +81,8 @@ export interface StructuredTaskResult {
   task: StructuredTaskReference;
   outputs: StructuredTaskOutput[];
   response?: string;
+  /** What the run changed or left out in its inputs, as Wiro wrote it; never part of response, text or segments. */
+  warnings?: string[];
   error?: string;
   nextAction?: NextAction;
 }
@@ -186,6 +189,9 @@ export function toStructuredTaskResult(
   } else if (!hasInvalidProjection && task.debugoutput) {
     result.response = task.debugoutput;
   }
+  // Beside the answer, also when its frames could not be read: Wiro keeps them apart from the frames.
+  const warnings = outputWarnings(task.outputs);
+  if (warnings.length > 0) result.warnings = warnings;
   if (task.debugerror) result.error = task.debugerror;
   // The level the run used: the caller's, else the one the task's row says ("ai", "client" or "live"; a row stored
   // before Wiro kept the level says only true, and goes at "ai").
