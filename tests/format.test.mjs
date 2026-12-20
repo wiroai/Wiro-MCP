@@ -3,6 +3,7 @@ import test from 'node:test';
 import {
   formatModelList,
   formatModelSchema,
+  formatPrice,
   formatPricing,
   formatTaskList,
   formatTaskPending,
@@ -971,4 +972,19 @@ test('a showwhen reads as Wiro reads it: lists, numbers, several fields, text, a
   const proto = schemaOf(JSON.parse('{"__proto__":"x"}'));
   assert.deepEqual(Object.keys(proto.showWhen), ['__proto__']);
   assert.equal(Object.getPrototypeOf(proto.showWhen), Object.prototype);
+});
+
+// Wiro moves a price by the percent asked and keeps 5 significant digits of it: every one of them shows, with no
+// trailing zeros and no exponent.
+test('formatPrice shows a price\'s first 5 significant digits under a cent, 6 decimals above it', () => {
+  assert.equal(formatPrice(0.0010925), '0.0010925');
+  assert.equal(formatPrice(0.000015625), '0.000015625');
+  assert.equal(formatPrice(0.00000012345), '0.00000012345');
+  assert.equal(formatPrice(0.0006), '0.0006');
+  assert.equal(formatPrice(0.025), '0.025');
+  assert.equal(formatPrice(0.81), '0.81');
+  assert.equal(formatPrice(0.123456), '0.123456');
+  assert.equal(formatPrice(20), '20');
+  assert.equal(formatPrice(-12.5), '-12.5');
+  assert.equal(formatPrice(0), '0');
 });
