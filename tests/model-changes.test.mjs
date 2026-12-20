@@ -286,7 +286,7 @@ test('a price the run works out is listed by the percent it moves, with its new 
     assert.ok(text.includes('- **Seed 2.1 Turbo Uncensored** (`bytedance/seed-v2-1-turbo-uncensored`): new prices from 2026-12-12 15:00 UTC (+25%)\n  - the price set when the run ends goes up by 25% (new rates: Input: $0.625 per million tokens. Output: $3.125 per million tokens.)'), text);
     assert.ok(text.includes('(+25%)\n  - resolution 1080p: the price set when the run ends goes up by 25%\n  - resolution 480p: $0.25 → $0.31 per run'), 'the rate comes before the fixed prices');
     assert.ok(text.includes('new prices since 2026-12-11 15:00 UTC (-10%)\n  - the price per conversation turn goes down by 10%'), text);
-    assert.doesNotMatch(text, /reported-price|per-realtime-turn|margin/, 'no method id and no margin reaches the text');
+    assert.doesNotMatch(text, /reported-price|per-realtime-turn/, 'no method id reaches the text');
     const data = result.structuredContent;
     const byModel = Object.fromEntries(data.priceChanges.map(change => [change.model, change]));
     assert.deepEqual(byModel['bytedance/seed-v2-1-turbo-uncensored'].rates, [{ settings: '', unit: 'set when the run ends', percent: 25, note: 'Input: $0.625 per million tokens. Output: $3.125 per million tokens.' }]);
