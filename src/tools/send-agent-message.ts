@@ -32,6 +32,7 @@ import {
 import {
   agentTurnOutputSchema,
   collectTurn,
+  structuredAgentTurn,
   turnContent,
   type AgentTurnResult,
   type CollectTurnOptions,
@@ -284,7 +285,7 @@ export function registerSendAgentMessage(server: McpServer, client: WiroClient, 
 
         return {
           content: turnContent(target, turn),
-          structuredContent: turn,
+          structuredContent: structuredAgentTurn(turn),
         };
       } catch (error) {
         return errorResult(error);

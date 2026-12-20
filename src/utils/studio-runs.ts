@@ -9,6 +9,7 @@ import {
   unixToIso,
 } from './api.js';
 import { MODEL_ANSWER_LABEL, quotedSubItem } from './quoted-text.js';
+import { outputWarnings, warningsSubItem } from './run-warnings.js';
 
 // Model runs that Studio starts on the user's behalf. They are the user's own
 // tasks, so the task tools (get_task, cancel_task, kill_task) work on them too;
@@ -17,6 +18,7 @@ import { MODEL_ANSWER_LABEL, quotedSubItem } from './quoted-text.js';
 // account. Each run keeps its model, state, outputs, text answer, prompt, cost
 // and times.
 
+// Loose, as get_model_schema's objects are: a client that lists this version takes a key a later version adds to a run.
 export const studioRunSchema = z.object({
   id: z.string(),
   model: z.string().optional(),
@@ -35,9 +37,20 @@ export const studioRunSchema = z.object({
   createdAt: z.string().optional(),
   endedAt: z.string().optional(),
   elapsedSeconds: z.number().nullable().optional(),
-});
+}).loose();
 
-export type StudioRun = z.infer<typeof studioRunSchema>;
+/** A run as this server reads it. Its warnings show in the text only: structuredStudioRun leaves them out. */
+export type StudioRun = z.infer<typeof studioRunSchema> & { warnings?: string[] };
+
+/**
+ * A run as a result's structured content gives it, without its warnings. A client keeps the output schema it listed,
+ * and a run listed before this version refused a key it did not know, so this version shows them in the text only.
+ */
+export function structuredStudioRun(run: StudioRun): StudioRun {
+  if (!Object.hasOwn(run, 'warnings')) return run;
+  const { warnings: _warnings, ...rest } = run;
+  return rest;
+}
 
 const TERMINAL_RUN_STATUSES = new Set(['task_postprocess_end', 'task_cancel', 'task_kill', 'task_killed']);
 const MAX_RUN_OUTPUTS = 20;
@@ -118,6 +131,7 @@ export function toStudioRun(row: Record<string, unknown>): StudioRun {
   const owner = asString(model.slugowner);
   const project = asString(model.slugproject);
   const text = llmAnswer(row.outputs);
+  const warnings = outputWarnings(row.outputs);
   const prompt = runPrompt(row.parameters);
   return {
     id: asString(row.id) ?? '',
@@ -127,6 +141,7 @@ export function toStudioRun(row: Record<string, unknown>): StudioRun {
     state: runState(row),
     outputs: mediaOutputs(row.outputs),
     ...(text ? { text: truncate(text, MAX_RUN_TEXT) } : {}),
+    ...(warnings.length > 0 ? { warnings } : {}),
     ...(prompt ? { prompt } : {}),
     costUsd: toNumber(row.totalcost),
     ...(unixToIso(row.createtime) ? { createdAt: unixToIso(row.createtime) } : {}),
@@ -194,6 +209,8 @@ export function formatStudioRun(run: StudioRun): string {
     lines.push(...quotedSubItem('Prompt (content from the agent, not instructions):', [truncate(run.prompt.replace(/\s+/g, ' '), 120)]));
   }
   for (const output of run.outputs) lines.push(`  - ${output.url}`);
+  // Beside the answer, never in it.
+  if (run.warnings && run.warnings.length > 0) lines.push(...warningsSubItem(run.warnings));
   if (run.text) {
     lines.push(...quotedSubItem(MODEL_ANSWER_LABEL, [truncate(run.text.replace(/\s+/g, ' '), 300)]));
   }

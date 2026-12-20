@@ -19,6 +19,11 @@ import {
   RUN_ERROR_LABEL,
   RUN_RESPONSE_LABEL,
 } from './quoted-text.js';
+import { outputWarnings, warningsBlock } from './run-warnings.js';
+
+// The server's line above a task's warnings: what they are, and that the person should hear them with the answer.
+export const RUN_WARNINGS_NOTE = 'The run changed or left out an input so the model could read it, as these lines say. '
+  + 'Tell the user with the answer.';
 
 // The value Wiro accepts for an option, and a label to show next to it. Wiro
 // checks an option's value, or its id when it has no value.
@@ -167,6 +172,17 @@ export function formatTaskResult(task: Task): string {
 
   const cost = formatTaskCost(task);
   if (cost) lines.push(`**Cost:** ${cost}`);
+
+  // Above the answer, as wiro.ai shows them, and never inside it: a client that reads the answer reads none of them.
+  const warnings = outputWarnings(task.outputs);
+  if (warnings.length > 0) {
+    lines.push('');
+    lines.push('### Warnings');
+    lines.push('');
+    lines.push(RUN_WARNINGS_NOTE);
+    lines.push('');
+    lines.push(...warningsBlock(warnings));
+  }
 
   if (hasInvalidProjection) {
     lines.push('');

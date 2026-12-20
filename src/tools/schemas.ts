@@ -224,7 +224,12 @@ export const taskOutputSchema = z.object({
   usage: taskUsageSchema.optional(),
 });
 
-export const taskResultOutputSchema = {
+// run_model's, get_task's and wait_for_task's result. The top object is loose (no additionalProperties: false in the
+// listing), as get_model_schema's is: a client keeps the output schema it listed, so one that lists this version
+// also takes a key a later version adds at the top (tests/output-schema-new-keys.test.mjs). An LLM run's warnings are
+// such a key: this version shows them in the text only, since a client that listed an earlier version, whose top
+// object was strict, would refuse the whole result over them (tests/run-warnings.test.mjs).
+export const taskResultOutputSchema = z.object({
   state: taskStateSchema,
   task: taskReferenceSchema,
   outputs: z.array(taskOutputSchema),
@@ -233,7 +238,7 @@ export const taskResultOutputSchema = {
   nextAction: nextActionSchema.optional(),
   reused: z.boolean().optional()
     .describe('True when run_model continued the task of an identical earlier call whose answer did not reach the client, instead of starting and billing a new task.'),
-};
+}).loose();
 
 const taskListItemOutputSchema = taskOutputSchema.omit({
   text: true,

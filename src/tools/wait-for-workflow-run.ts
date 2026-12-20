@@ -17,6 +17,7 @@ import {
   isRunTerminal,
   runMediaItems,
   SENSITIVE_INPUT_KEY,
+  structuredWorkflowRun,
   toWorkflowRun,
   workflowRunSchema,
   type WorkflowRun,
@@ -124,7 +125,7 @@ export function workflowRunResult(
   return {
     content: createMediaContent(text, terminal ? runMediaItems(run) : []),
     structuredContent: {
-      run,
+      run: structuredWorkflowRun(run),
       ...(debug ? { debug } : {}),
       ...(nextAction ? { nextAction } : {}),
     },
