@@ -3,6 +3,23 @@
 Notable changes to `@wiro-ai/wiro-mcp`. Releases before 2.0.0 are described on the
 [GitHub Releases](https://github.com/wiroai/Wiro-MCP/releases) page.
 
+## 2.10.1 (2026-12-22)
+
+### Changed
+
+- A model priced per output file can also charge for its input images: each one adds a set amount to every output
+  file. The price texts now say so. `search_models`, `recommend_model` and `get_model_schema` write it after the
+  price: "$0.05 / per output file, plus $0.01 per input image, on every output file". `get_model_schema` also gives
+  the total, output files x (price + input images x $0.01), so 3 files from 2 images cost $0.21, and the fields whose
+  images count. A mask or a markup does not count.
+- `list_model_changes` gives a change of that amount its own line: "$0.01 → $0.0125 for each input image, on every
+  output file".
+- The notes on a workflow's estimate in `get_workflow` say what each image in a Start field adds, and how many the
+  figure counts: "Each image in the `photo` input adds $0.03. This figure counts 1."
+
+A price without that amount reads as before. The price rows in `get_model_schema`'s `_meta` already carried the amount
+as `priceInput`, and the README now says how to count it.
+
 ## 2.10.0 (2026-12-20)
 
 ### Added

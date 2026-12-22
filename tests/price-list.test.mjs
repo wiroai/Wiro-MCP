@@ -179,6 +179,11 @@ test('a row\'s note, extra amounts and counts come as Wiro bills them, and an un
     { inputs: { inputImage: 'QUANTITY:1' }, price: 0.03, priceMethod: 'per-output-megapixel', priceExtra: 0.01, priceInput: 0.005 },
   ]);
 
+  // What each input image adds to a price per output file comes under the same key.
+  assert.deepEqual(priceList(model('acme/edit', [{ inputs: {}, price: 0.05, priceMethod: 'per-output-file', priceInput: 0.01 }])), [
+    { inputs: {}, price: 0.05, priceMethod: 'per-output-file', priceInput: 0.01 },
+  ]);
+
   // A row without inputs prices every run; a number stays a number.
   assert.deepEqual(priceList(model('acme/flat', [{ price: 0.2, priceMethod: 'per-run' }, { inputs: { steps: 5 }, price: 0.3, priceMethod: 'per-run' }])), [
     { inputs: {}, price: 0.2, priceMethod: 'per-run' },

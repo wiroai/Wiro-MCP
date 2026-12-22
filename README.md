@@ -525,7 +525,11 @@ that only render text, and MCP resource links for generated media.
 A program that prices each setting itself can get a model's price rows, as Wiro
 bills them, from `get_model_schema`: it sends `_meta: { "ai.wiro/priceList": true }`
 in the `tools/call` params, and the result's `_meta` holds the rows under the same
-key (`PRICE_LIST_META_KEY`). Without that ask the rows are left out.
+key (`PRICE_LIST_META_KEY`). Without that ask the rows are left out. On a row
+priced per output file, `priceInput` is what each input image adds to every output
+file: a run costs output files x (`price` + input images x `priceInput`), counting
+every image in `inputImage`, `inputImageUrl`, `inputImageMultiple` and
+`inputImageUrlMultiple`.
 Every tool that takes arguments refuses an argument it does not know and names
 the right one where it can, such as `taskid` for `task_id`. The one exception is
 a call that carries `toolCallId`, a key some clients add on their own: it reads
