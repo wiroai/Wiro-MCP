@@ -3,6 +3,20 @@
 Notable changes to `@wiro-ai/wiro-mcp`. Releases before 2.0.0 are described on the
 [GitHub Releases](https://github.com/wiroai/Wiro-MCP/releases) page.
 
+## 2.10.3 (2026-12-24)
+
+### Fixed
+
+- A Studio run's cost in `list_studio_results`, `send_agent_message` and `get_agent_message` is what the run charged,
+  with the list price beside it when a discount made them differ: "$0.0015 charged, list price $0.003". In the moment
+  before the charge is recorded the text gives the list price and says so. A run that failed is not charged and shows
+  no amount; it showed its list price before.
+- `costUsd` on a Studio run in the structured result follows: what the run charged, its list price where no charge is
+  recorded, and 0 or null for a run with no charge. A run stopped while it was running can still be charged when its
+  work ends. Its description now says so.
+- `list_workflow_runs` says "list price" beside a run's cost while the run goes on and until every step's charge is
+  recorded.
+
 ## 2.10.2 (2026-12-23)
 
 ### Changed

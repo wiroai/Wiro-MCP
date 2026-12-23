@@ -9,6 +9,7 @@ import {
   toNumber,
   type ApiEnvelope,
 } from '../utils/api.js';
+import { formatPrice } from '../utils/format.js';
 import { quotedSpan } from '../utils/quoted-text.js';
 import { nextActionSchema, strictInput } from './schemas.js';
 
@@ -35,6 +36,12 @@ const runRowSchema = z.object({
 function msToIso(value: unknown): string | undefined {
   const ms = toNumber(value);
   return ms !== null && ms > 0 ? new Date(ms).toISOString() : undefined;
+}
+
+/** What a run charged, or its list price, marked as such: while it runs, and until every step's charge is recorded. */
+function runCostText(run: { chargedUsd?: number | null; listPriceUsd?: number | null }): string {
+  if (typeof run.chargedUsd === 'number') return `, $${formatPrice(run.chargedUsd)}`;
+  return typeof run.listPriceUsd === 'number' && run.listPriceUsd > 0 ? `, $${formatPrice(run.listPriceUsd)} list price` : '';
 }
 
 export function registerListWorkflowRuns(server: McpServer, client: WiroClient): void {
@@ -97,10 +104,8 @@ export function registerListWorkflowRuns(server: McpServer, client: WiroClient):
         const lines = [`## Workflow runs (${total} total)`, ''];
         if (runs.length === 0) lines.push('No runs found.');
         for (const run of runs) {
-          const cost = run.chargedUsd ?? run.listPriceUsd;
           const name = run.workflowTitle ?? run.workflowSlug;
-          lines.push(`- ${name ? quotedSpan(name) : 'Workflow'}: ${run.status}`
-            + `${cost !== undefined && cost !== null ? `, $${cost}` : ''}`
+          lines.push(`- ${name ? quotedSpan(name) : 'Workflow'}: ${run.status}${runCostText(run)}`
             + `${run.startedAt ? `, started ${run.startedAt}` : ''} (token \`${run.workflowtoken}\`)`
             + `${run.canResume ? ', can be resumed' : ''}`);
         }

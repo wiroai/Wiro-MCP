@@ -36,7 +36,8 @@ export function registerListStudioResults(server: McpServer, client: WiroClient)
         + 'task id, list_tasks lists it, and get_task, wait_for_task, cancel_task and kill_task work on it. The exception '
         + 'is Studio\'s older runs, which it ran on its own account: only this tool reads them. It reads at most Studio\'s 100 most '
         + 'recent runs: to collect a period, pass since with limit 100, and the result says when older runs in that '
-        + 'period may be missing. Only successful runs are charged. Read-only.',
+        + 'period may be missing. A run\'s cost is what it charged; until its charge is recorded, a moment after it '
+        + 'ends, it is the list price, marked as such. A failed run is not charged and shows no cost. Read-only.',
       inputSchema: strictInput({
         limit: z.number().int().min(1).max(100).default(20)
           .describe('How many recent runs to read (1-100, default 20). Filters apply after reading, so fewer can come back.'),
