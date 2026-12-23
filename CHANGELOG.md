@@ -3,6 +3,15 @@
 Notable changes to `@wiro-ai/wiro-mcp`. Releases before 2.0.0 are described on the
 [GitHub Releases](https://github.com/wiroai/Wiro-MCP/releases) page.
 
+## 2.10.2 (2026-12-23)
+
+### Changed
+
+- The agents playbook lists the approval policy's modes and what each waits for, with the new `manual-confirm`: the
+  agent shows what a request will change, and the person who asked confirms it with one keyword before anything runs.
+  It also says to set a connector tool to allow in Chat with that mode, so the person is asked once, and that
+  `manual-multi` takes a keyword from a second listed person in the same chat.
+
 ## 2.10.1 (2026-12-22)
 
 ### Changed

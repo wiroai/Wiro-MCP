@@ -1904,6 +1904,15 @@ test('the refusal to delete the approval policy leads to the same confirmation',
   });
 });
 
+test('the agents playbook lists the approval policy modes, and what the person who asks sees in manual-confirm', () => {
+  const [line] = PLAYBOOKS.agents.split('\n').filter(text => text.includes('sets one mode for every action'));
+  for (const mode of ['manual-single', 'manual-confirm', 'manual-multi', 'auto']) assert.ok(line.includes(`\`${mode}\``), mode);
+  assert.match(line, /With `manual-confirm` a direct request waits too: the agent shows exactly what will change, and the next message of the person who asked decides\./);
+  assert.match(line, /An approval keyword runs what was shown, a cancel word or a change runs nothing, and nobody else is asked\./);
+  assert.match(line, /With `manual-multi` a direct request waits for two different people the policy lists: the request of one of them is the first approval, and a keyword from another one in the same chat runs what was shown\./);
+  assert.match(line, /set that tool to allow in Chat \(`set_agent_connector_permissions`\), or the user is asked twice\./);
+});
+
 test('the tool text, the playbooks and the instructions say turning off the approval policy needs confirm', async () => {
   await withClient(fakeClient({}), async client => {
     const { tools } = await client.listTools();
