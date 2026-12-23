@@ -791,6 +791,7 @@ function isBilledMethod(row: DynamicPriceRow): boolean {
 const isLive = (row: DynamicPriceRow): boolean => row.priceMethod === 'per-realtime-turn';
 const isMetered = (row: DynamicPriceRow): boolean => row.priceMethod === 'reported-price';
 const isPixel = (row: DynamicPriceRow): boolean => row.priceMethod === 'per-output-megapixel';
+const isOutputFile = (row: DynamicPriceRow): boolean => row.priceMethod === 'per-output-file';
 const isInputLength = (row: DynamicPriceRow): boolean =>
   row.priceMethod === 'per-input-audio-second' || row.priceMethod === 'per-input-video-second';
 
@@ -873,6 +874,28 @@ function positiveAmount(value: unknown): number {
 function quantityOf(value: unknown): number | null {
   const match = /^QUANTITY:(\d+)$/.exec(String(value));
   return match ? Number(match[1]) : null;
+}
+
+// On a price per output file, `priceInput` is what each input image adds to
+// every output file. An amount that all those rows share is said once, after
+// the price; amounts that differ go with their rows.
+function inputImageRates(rows: DynamicPriceRow[]): number[] {
+  return [...new Set(rows.filter(isOutputFile).map(row => positiveAmount(row.priceInput)))];
+}
+
+/** What an input image adds, after a price per output file: from the lowest amount to the highest, or "" for none. */
+function inputImagePart(rows: DynamicPriceRow[]): string {
+  const rates = inputImageRates(rows);
+  return rates.some(rate => rate > 0) ? `, plus ${amountRange(rates)} per input image, on every output file` : '';
+}
+
+/** How a run with input images adds up, or undefined when no row charges for them. */
+function inputImageRule(rows: DynamicPriceRow[]): string | undefined {
+  const rates = inputImageRates(rows);
+  if (!rates.some(rate => rate > 0)) return undefined;
+  const run = rows.every(isOutputFile) ? 'A run' : 'A run priced per output file';
+  return `${run} costs output files x (price + input images x ${rates.length === 1 ? amountRange(rates) : 'that amount'}). `
+    + 'Every image in `inputImage`, `inputImageUrl`, `inputImageMultiple` and `inputImageUrlMultiple` counts, but a mask or a markup does not.';
 }
 
 // per-output-megapixel counts pixels in blocks of 1024 x 1024, and part of a
@@ -1077,14 +1100,15 @@ function runTimeRate(model: ToolListItem): number {
 
 /**
  * One row's price in the schema; a plain price names its unit unless the table
- * header does, and its cap on each input when `withCap`.
+ * header does, what an input image adds when `withImages`, and its cap on each
+ * input when `withCap`.
  */
-function rowPriceDetailed(row: DynamicPriceRow, withUnit: boolean, withCap: boolean): string {
+function rowPriceDetailed(row: DynamicPriceRow, withUnit: boolean, withCap: boolean, withImages: boolean): string {
   if (!isBilledMethod(row)) return withUnit ? NO_FIXED_PRICE : 'No fixed price, charged for run time';
   if (isMetered(row)) return meteredPrice(row);
   if (isPixel(row)) return pixelRowRates(row);
   const price = `$${formatPrice(row.price)}`;
-  const text = withUnit ? `${price} / ${PRICE_METHOD_LABELS[row.priceMethod]}` : price;
+  const text = `${withUnit ? `${price} / ${PRICE_METHOD_LABELS[row.priceMethod]}` : price}${withImages ? inputImagePart([row]) : ''}`;
   const cap = withCap ? maxSecondsOf(row) : null;
   return cap === null ? text : `${text}, each input at most ${cap} seconds`;
 }
@@ -1132,6 +1156,9 @@ function formatDynamicPriceDetailed(rows: DynamicPriceRow[], items: Map<string, 
     // header that names none.
     const methods = [...new Set(rows.filter(isBilledMethod).map(row => row.priceMethod))];
     const mixed = methods.length > 1;
+    // Beside rows of another method, what an input image adds goes with its own row: it is no part of their prices.
+    const imageRates = inputImageRates(rows);
+    const rowImages = mixed || imageRates.length > 1;
     const after: string[] = [];
     let lines: string[];
 
@@ -1148,7 +1175,7 @@ function formatDynamicPriceDetailed(rows: DynamicPriceRow[], items: Map<string, 
     } else {
       lines = [mixed ? '### Pricing' : `### Pricing (${PRICE_METHOD_LABELS[methods[0]]})`];
       if (single) {
-        lines.push(rowPriceDetailed(rows[0], true, rowCaps));
+        lines.push(rowPriceDetailed(rows[0], true, rowCaps, rowImages));
       } else if (keys.length > 0) {
         // A run uses the row with the highest QUANTITY at or below the number of
         // items it sends, so an input's highest QUANTITY row covers any more.
@@ -1169,12 +1196,12 @@ function formatDynamicPriceDetailed(rows: DynamicPriceRow[], items: Map<string, 
             return count > 0 && count === topQuantity.get(key) ? `qty: ${count} or more` : `qty: ${count}`;
           });
           const noteCell = rowNotes ? ` ${(notes[i] ?? '').replace(/\|/g, '\\|')} |` : '';
-          lines.push(`| ${values.join(' | ')} | ${rowPriceDetailed(row, mixed, rowCaps)} |${noteCell}`);
+          lines.push(`| ${values.join(' | ')} | ${rowPriceDetailed(row, mixed, rowCaps, rowImages)} |${noteCell}`);
         });
         after.push(...unpricedOptionLines(rows, items));
       } else {
         rows.forEach((row, i) => {
-          lines.push(`- ${rowPriceDetailed(row, true, rowCaps)}${rowNotes && notes[i] ? `. Note: ${notes[i]}` : ''}`);
+          lines.push(`- ${rowPriceDetailed(row, true, rowCaps, rowImages)}${rowNotes && notes[i] ? `. Note: ${notes[i]}` : ''}`);
         });
       }
     }
@@ -1188,6 +1215,9 @@ function formatDynamicPriceDetailed(rows: DynamicPriceRow[], items: Map<string, 
     ]));
     const capRule = maxSecondsRule(rows);
     if (capRule && sharedCap !== null) after.push(capRule);
+    const imageRule = inputImageRule(rows);
+    if (imageRule && !rowImages) after.push(`Each input image adds ${amountRange(imageRates)} to every output file.`);
+    if (imageRule) after.push(imageRule);
     if (sharedNote) after.push(`Note: ${sharedNote}`);
     if (after.length > 0) lines.push(...(single ? [] : ['']), ...after);
     return lines.join('\n');
@@ -1235,7 +1265,7 @@ function formatDynamicPrice(rows: DynamicPriceRow[], detailed: boolean, items: M
       const prices = [...new Set(unit.filter(row => row.priceMethod === method).map(row => row.price))].sort((a, b) => a - b);
       const low = prices[0];
       const high = prices[prices.length - 1];
-      const label = PRICE_METHOD_LABELS[method];
+      const label = `${PRICE_METHOD_LABELS[method]}${method === 'per-output-file' ? inputImagePart(unit) : ''}`;
       parts.push(low === high
         ? `$${formatPrice(low)} / ${label}`
         : `$${formatPrice(low)} to $${formatPrice(high)} / ${label}`);
@@ -1246,11 +1276,13 @@ function formatDynamicPrice(rows: DynamicPriceRow[], detailed: boolean, items: M
     const line = `${parts.join('; ')}${rows.some(row => !isBilledMethod(row)) ? ', other settings have no fixed price' : ''}`;
     // Without settings (search rows), unpricedOptionLines finds nothing.
     const capRule = maxSecondsRule(rows);
+    const imageRule = inputImageRule(rows);
     const rules = [...new Set([
       ...unpricedOptionLines(rows, items),
       ...(pixel.length > 0 ? [PIXEL_RULES] : []),
       ...unit.map(row => PRICE_METHOD_RULES[row.priceMethod]).filter(Boolean),
       ...(capRule ? [capRule] : []),
+      ...(imageRule ? [imageRule] : []),
     ])];
     if (!detailed || rules.length === 0) return line;
     return `${line.endsWith('.') ? line : `${line}.`} ${rules.join(' ')}`;

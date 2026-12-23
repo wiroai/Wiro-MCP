@@ -152,7 +152,7 @@ Example, "a 10 second clip of a city street at night with Kling": \`search_model
 
 ## Prices and limits
 
-- The price is a fixed price per run, a price per unit (per second of input or output video, per second of input audio, per prompt character, per token, per output file and so on), a price per output megapixel, or a rate per second of run time. A range means it depends on inputs such as resolution or duration: \`get_model_schema\` shows which. Quote the price at the size and count the user wants, or at the schema default, and say which.
+- The price is a fixed price per run, a price per unit (per second of input or output video, per second of input audio, per prompt character, per token, per output file and so on), a price per output megapixel, or a rate per second of run time. A range means it depends on inputs such as resolution or duration: \`get_model_schema\` shows which. Quote the price at the size and count the user wants, or at the schema default, and say which. Where each input image adds to the price, count the images you will send.
 - A price set when the run ends, or billed turn by turn in a live session, gives the rates: estimate from them and say the charge is known after the run. A price that reads "No fixed price" is charged for the time the run takes: say so before the run.
 - Prices are list prices. A model that shows the user's discount takes it off the part of a charge paid from deposits; coupon credit and store revenue pay first, at the list price. At 100% a run of that model is free: nothing is taken from any balance, coupon credit and store revenue included.
 - Successful tasks are billed. Failed tasks and tasks cancelled while queued are not; a task stopped while running can still be charged.

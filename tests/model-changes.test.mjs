@@ -115,6 +115,38 @@ test('it lists upcoming changes, retirements with their successor, and recent ch
   });
 });
 
+test('a change of what each input image adds to a price per output file has its own line', async () => {
+  const edit = { modelid: '1990', title: 'Image Edit', slugowner: 'acme', slugproject: 'image-edit', cleanslugowner: 'acme', cleanslugproject: 'image-edit' };
+  const answer = {
+    result: true,
+    errors: [],
+    retiring: [],
+    pricechanges: [{
+      ...edit, id: '55', effectivetime: AT, status: 'scheduled', percent: null, direction: 'mixed',
+      prices: [
+        { inputs: { quality: 'low' }, priceMethod: 'per-output-file', from: { price: 0.01, priceInput: 0.01 }, to: { price: 0.0125, priceInput: 0.0125 } },
+        { inputs: { quality: 'high' }, priceMethod: 'per-output-file', from: { price: 0.17, priceInput: 0.01 }, to: { price: 0.17, priceInput: 0.005 } },
+      ],
+    }],
+  };
+  await withClient({ modelChanges: async () => answer }, async client => {
+    // Listed first, so the client checks the result against the output schema.
+    await client.listTools();
+    const result = await client.callTool({ name: 'list_model_changes', arguments: {} });
+    assert.equal(result.isError, undefined);
+    const text = result.content[0].text;
+    assert.ok(text.includes([
+      '- **Image Edit** (`acme/image-edit`): new prices from 2026-12-12 15:00 UTC',
+      '  - quality low: $0.01 → $0.0125 per output file',
+      '  - quality low: $0.01 → $0.0125 for each input image, on every output file',
+      '  - quality high: $0.01 → $0.005 for each input image, on every output file',
+      '',
+    ].join('\n')), text);
+    assert.doesNotMatch(text, /per-output-file|priceInput/, 'no method id or field name reaches the text');
+    assert.deepEqual(result.structuredContent.priceChanges[0].prices[1], { settings: 'quality high', unit: 'per output file', from: { price: 0.17, priceInput: 0.01 }, to: { price: 0.17, priceInput: 0.005 } });
+  });
+});
+
 test('a price of a fraction of a cent keeps the digits that tell its before and after apart', async () => {
   const tokens = { modelid: '1777', title: 'Token Model', slugowner: 'google', slugproject: 'token-model', cleanslugowner: 'google', cleanslugproject: 'token-model' };
   const answer = {

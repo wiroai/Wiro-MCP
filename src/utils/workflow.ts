@@ -354,8 +354,8 @@ function estimateNotes(details: unknown): string[] {
     const amount = toNumber(value);
     return amount === null ? null : `$${formatPrice(amount)}`;
   };
-  for (const detail of Array.isArray(details) ? details : []) {
-    if (!isPlainObject(detail)) continue;
+  const lines = Array.isArray(details) ? details.filter(isPlainObject) : [];
+  for (const detail of lines) {
     const unit = asString(detail.unit);
     const rate = usd(detail.rate);
     const amount = usd(detail.amount);
@@ -378,6 +378,12 @@ function estimateNotes(details: unknown): string[] {
     } else if (detail.code === 'start-field') {
       if (unit === 'image') {
         if (low && high) notes.add(`Each image in ${input} adds ${low === high ? low : `${low} to ${high}`} by its size, which is not in this figure.`);
+      } else if (unit === 'input-image') {
+        // Wiro sends a line for each step the field feeds, with what one image adds to that step. The image goes to all
+        // of them, so the rates add up.
+        const added = lines.filter(line => line.unit === unit && line.startfield === detail.startfield)
+          .reduce((sum, line) => sum + (toNumber(line.rate) ?? 0), 0);
+        if (added > 0) notes.add(`Each image in ${input} adds ${usd(added)}. This figure counts ${toInteger(detail.defaultlength)}.`);
       } else if (unit === 'character') {
         if (rate) notes.add(`A step priced at ${rate} per character of ${input} counts its ${toInteger(detail.defaultlength)}-character default in this figure${amount ? ` (${amount})` : ''}; other text costs more or less.`);
       } else if (unit === 'audio-second' || unit === 'input-video-second') {

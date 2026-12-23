@@ -777,6 +777,7 @@ test('the notes of a workflow estimate keep Start field names and saved values o
     details: [
       { code: 'start-field', startfield: `res\n\n${SAMPLE}`, defaultvalue: `1K\n\n${SAMPLE}`, amount: 0.1, options: [{ value: '1K', price: 0.1 }] },
       { code: 'start-field', unit: 'image', startfield: `img\n\n${SAMPLE}`, rangemin: 0.01, rangemax: 0.04 },
+      { code: 'start-field', unit: 'input-image', startfield: `photo\n\n${SAMPLE}`, rate: 0.01, defaultlength: 1 },
     ],
   };
   const fake = fakeClient({ '/Workflow/Detail': { result: true, errors: [], workflow: [storedRow({ estimatedcost, isprotected: 1 })] } });

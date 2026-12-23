@@ -86,7 +86,10 @@ function moveText(change: ModelPriceChange): string {
   return '';
 }
 
-/** The lines of one price: its price, and on a price per output megapixel its further and input blocks. */
+/**
+ * The lines of one price: its price, on a price per output megapixel its further and input blocks, and on a price per
+ * output file what each input image adds.
+ */
 function priceLines(row: ModelPriceChangeRow): string[] {
   const settings = settingsText(row.inputs);
   const lead = settings ? `${settings}: ` : '';
@@ -95,6 +98,7 @@ function priceLines(row: ModelPriceChangeRow): string[] {
   const fields: Array<[keyof PriceFields, string]> = pixel
     ? [['price', 'for the first block of the output image'], ['priceExtra', 'for each further block of the output image'], ['priceInput', 'per block of each input image']]
     : [['price', unit]];
+  if (row.priceMethod === 'per-output-file') fields.push(['priceInput', 'for each input image, on every output file']);
   const lines: string[] = [];
   for (const [field, words] of fields) {
     const from = row.from?.[field];

@@ -644,6 +644,65 @@ test('get_workflow says what its estimate counts only in part', async () => {
   });
 });
 
+// A Start field that holds the images of a step priced per output file: `rate` is what one image adds to all of that
+// step's output files, and `defaultlength` how many images the figure counts in the field.
+test('get_workflow says what each image in a Start field adds and how many its estimate counts', async () => {
+  const hidden = estimatedcost => {
+    const row = storedRow({ isprotected: 1, ispublic: 1, estimatedcost });
+    row.contents = { version: '1', nodes: {}, schema: graph().schema, metadata: { input: { position: { x: 0, y: 0 } } } };
+    delete row.rejectreason;
+    return row;
+  };
+  const images = (startfield, rate, count, amount) => estimateLine('start-field', {
+    unit: 'input-image', rate, rangemin: rate, rangemax: rate, param: 'inputImage', paramlabel: 'Input Images',
+    startfield, startlabel: startfield, defaultvalue: String(count), defaultlength: count, amount,
+  });
+  const samples = { param: 'samples', paramlabel: 'Number of Images' };
+  const rows = {
+    // Three files at $0.05 with one of the two images set.
+    'fox-maker-Ab3xZ': hidden({ type: 'estimated', value: 0.18, details: [images('photo', 0.03, 1, 0.18), images('logo', 0.03, 0, 0.18)] }),
+    // One list of two images feeds a step that makes one file and a step that makes two.
+    'fox-maker-Bb3xZ': hidden({ type: 'estimated', value: 0.21, details: [images('photos', 0.01, 2, 0.07), images('photos', 0.02, 2, 0.14)] }),
+    // The number of files is a setting like any other: from the Start, or from an earlier step.
+    'fox-maker-Cb3xZ': hidden({ type: 'estimated', value: 0.1, details: [
+      estimateLine('start-field', { ...samples, startfield: 'count', startlabel: 'Count', defaultvalue: '1', amount: 0.05, rangemin: 0.05, rangemax: 0.5, rangeminvalue: '1', rangemaxvalue: '10' }),
+      estimateLine('earlier-step', { ...samples, defaultvalue: '1', amount: 0.05, rangemin: 0.05, rangemax: 0.5 }),
+    ] }),
+    // A unit this version does not know, on each kind of line.
+    'fox-maker-Db3xZ': hidden({ type: 'estimated', value: 0.3, details: [
+      estimateLine('start-field', { unit: 'page', rate: 0.02, startfield: 'file', defaultvalue: '3', defaultlength: 3, amount: 0.06 }),
+      estimateLine('per-unit', { unit: 'page', rate: 0.02, amount: 0.02 }),
+      estimateLine('earlier-step', { unit: 'page', rate: 0.02, defaultlength: 1, amount: 0.02 }),
+      images('photo', 0.01, 1, 0.06),
+    ] }),
+  };
+  const fake = fakeClient({ '/Workflow/Detail': body => ({ result: true, errors: [], workflow: [rows[body.slug]] }) });
+  await withClient(fake, async client => {
+    // Listed first, so the client checks the results against the output schema.
+    await client.listTools();
+    const estimate = async (slug, value, notes) => {
+      const result = await client.callTool({ name: 'get_workflow', arguments: { slug } });
+      assert.notEqual(result.isError, true, slug);
+      assert.ok(result.content[0].text.includes(`**Estimated cost per run:** about $${value}\n${notes.map(note => `- ${note}`).join('\n')}`), result.content[0].text);
+      assert.deepEqual(result.structuredContent.workflow.estimatedCost, { type: 'estimated', valueUsd: value, notes });
+    };
+    await estimate('fox-maker-Ab3xZ', 0.18, [
+      'Each image in the `photo` input adds $0.03. This figure counts 1.',
+      'Each image in the `logo` input adds $0.03. This figure counts 0.',
+    ]);
+    await estimate('fox-maker-Bb3xZ', 0.21, ['Each image in the `photos` input adds $0.03. This figure counts 2.']);
+    await estimate('fox-maker-Cb3xZ', 0.1, [
+      'The `count` input changes the price of a step: $0.05 for `1` to $0.5 for `10`. The figure uses `1` ($0.05).',
+      'A step whose Number of Images setting comes from an earlier step counts at its default (1, $0.05) in this figure; it can cost $0.05 to $0.5.',
+    ]);
+    await estimate('fox-maker-Db3xZ', 0.3, [
+      'The `file` input changes the price of a step. The figure uses `3` ($0.06).',
+      'A step whose price setting comes from an earlier step counts at its default ($0.02) in this figure; it can cost more or less.',
+      'Each image in the `photo` input adds $0.01. This figure counts 1.',
+    ]);
+  });
+});
+
 test('list_workflows counts only gallery runs and leaves out an empty count', async () => {
   const fake = fakeClient({
     '/Workflow/List': {

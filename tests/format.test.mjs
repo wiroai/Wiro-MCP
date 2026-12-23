@@ -572,6 +572,102 @@ test('a price per second of input video names the inputs it measures and the cap
   }
 });
 
+const IMAGE_INPUTS = 'Every image in `inputImage`, `inputImageUrl`, `inputImageMultiple` and `inputImageUrlMultiple` counts, but a mask or a markup does not.';
+
+test('a price per output file gives what each input image adds and how the run adds up', () => {
+  const total = `A run costs output files x (price + input images x $0.01). ${IMAGE_INPUTS}`;
+  const edits = catalogModel('acme/edit', '[{"inputs":{"quality":"low"},"price":0.006,"priceMethod":"per-output-file","priceInput":0.01},{"inputs":{"quality":"high"},"price":0.211,"priceMethod":"per-output-file","priceInput":0.01}]');
+  const line = '$0.006 to $0.211 / per output file, plus $0.01 per input image, on every output file';
+  assert.equal(searchPricingLine(edits), `- **Pricing:** ${line}`);
+  assert.equal(toStructuredModel(edits).pricing, line);
+  // An amount every row shares is said once, after the table.
+  assert.equal(schemaPricing(edits), [
+    '### Pricing (per output file)',
+    '| quality | Price |',
+    '| --- | --- |',
+    '| low | $0.006 |',
+    '| high | $0.211 |',
+    '',
+    'Each input image adds $0.01 to every output file.',
+    total,
+  ].join('\n'));
+  assert.equal(toStructuredModelDetail(edits).model.pricing, `${line}. ${total}`);
+
+  // One price for every run. The amount may be text, as Wiro's row model allows.
+  const flat = catalogModel('acme/edit', [{ inputs: {}, price: 0.05, priceMethod: 'per-output-file', priceInput: '0.01', note: 'Up to 16 images.' }]);
+  assert.equal(schemaPricing(flat), `### Pricing (per output file)\n$0.05 / per output file\nEach input image adds $0.01 to every output file.\n${total}\nNote: Up to 16 images.`);
+
+  // Amounts that differ go with their rows.
+  const split = catalogModel('acme/edit', [
+    { inputs: { resolution: '1k' }, price: 0.05, priceMethod: 'per-output-file' },
+    { inputs: { resolution: '2k' }, price: 0.08, priceMethod: 'per-output-file', priceInput: 0.01 },
+    { inputs: { resolution: '4k' }, price: 0.1, priceMethod: 'per-output-file', priceInput: 0.02 },
+  ]);
+  assert.equal(searchPricingLine(split), '- **Pricing:** $0.05 to $0.1 / per output file, plus $0 to $0.02 per input image, on every output file');
+  assert.equal(schemaPricing(split), [
+    '### Pricing (per output file)',
+    '| resolution | Price |',
+    '| --- | --- |',
+    '| 1k | $0.05 |',
+    '| 2k | $0.08, plus $0.01 per input image, on every output file |',
+    '| 4k | $0.1, plus $0.02 per input image, on every output file |',
+    '',
+    `A run costs output files x (price + input images x that amount). ${IMAGE_INPUTS}`,
+  ].join('\n'));
+
+  // So does an amount beside a row of another method, whose price it does not touch.
+  const mixed = catalogModel('acme/edit', [
+    { inputs: { mode: 'images' }, price: 0.05, priceMethod: 'per-output-file', priceInput: 0.01 },
+    { inputs: { mode: 'poster' }, price: 0.2, priceMethod: 'per-run' },
+  ]);
+  assert.equal(formatPricing(mixed), '$0.05 / per output file, plus $0.01 per input image, on every output file; $0.2 / per run');
+  assert.equal(schemaPricing(mixed), [
+    '### Pricing',
+    '| mode | Price |',
+    '| --- | --- |',
+    '| images | $0.05 / per output file, plus $0.01 per input image, on every output file |',
+    '| poster | $0.2 / per run |',
+    '',
+    `A run priced per output file costs output files x (price + input images x $0.01). ${IMAGE_INPUTS}`,
+  ].join('\n'));
+
+  // Without an amount the price reads as before; an amount on a method that charges none means nothing.
+  for (const row of [
+    { inputs: {}, price: 0.05, priceMethod: 'per-output-file' },
+    { inputs: {}, price: 0.05, priceMethod: 'per-output-file', priceInput: 0 },
+    { inputs: {}, price: 0.05, priceMethod: 'per-output-file', priceInput: null },
+    { inputs: {}, price: 0.05, priceMethod: 'per-run', priceInput: 0.01 },
+  ]) {
+    const model = catalogModel('acme/edit', [row]);
+    const unit = row.priceMethod === 'per-run' ? 'per run' : 'per output file';
+    assert.equal(formatPricing(model, true), `$0.05 / ${unit}`, JSON.stringify(row));
+    assert.equal(schemaPricing(model), `### Pricing (${unit})\n$0.05 / ${unit}`, JSON.stringify(row));
+  }
+});
+
+// The charge worked out as an assistant does it: from the two amounts and the formula in the text.
+test('the text of a price per output file adds up to what the run is charged', () => {
+  for (const { name, price, priceInput, images, files, charge } of [
+    { name: 'no image, one file', price: 0.006, priceInput: 0.01, images: 0, files: 1, charge: 0.006 },
+    { name: 'one image, one file', price: 0.006, priceInput: 0.01, images: 1, files: 1, charge: 0.016 },
+    { name: 'two images, three files', price: 0.006, priceInput: 0.01, images: 2, files: 3, charge: 0.078 },
+    { name: 'three images, one file', price: 0.025, priceInput: 0.01, images: 3, files: 1, charge: 0.055 },
+    { name: 'the same image twice is two', price: 0.025, priceInput: 0.01, images: 2, files: 1, charge: 0.045 },
+    { name: 'one image, four files', price: 0.05, priceInput: 0.01, images: 1, files: 4, charge: 0.24 },
+    { name: '16 images, 10 files', price: 0.211, priceInput: 0.01, images: 16, files: 10, charge: 3.71 },
+    { name: 'the model decides how many files: one at least', price: 0.03, priceInput: 0.01, images: 1, files: 1, charge: 0.04 },
+    { name: 'the model decides how many files: four at most', price: 0.03, priceInput: 0.01, images: 1, files: 4, charge: 0.16 },
+    { name: 'no amount for input images', price: 0.03, images: 2, files: 2, charge: 0.06 },
+  ]) {
+    const model = catalogModel('acme/edit', [{ inputs: {}, price, priceMethod: 'per-output-file', ...(priceInput ? { priceInput } : {}) }]);
+    for (const text of [toStructuredModelDetail(model).model.pricing, schemaPricing(model)]) {
+      const shown = Number(/\$([\d.]+) \/ per output file/.exec(text)[1]);
+      const added = Number(/output files x \(price \+ input images x \$([\d.]+)\)/.exec(text)?.[1] ?? 0);
+      assert.equal(Number((files * (shown + images * added)).toFixed(12)), charge, name);
+    }
+  }
+});
+
 test('every price method shows its plain words after the price, never its id', () => {
   const words = {
     'per-run': 'per run',
