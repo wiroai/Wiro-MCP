@@ -1943,6 +1943,43 @@ test('run_workflow finds the run itself when the start answer is lost', async ()
   });
 });
 
+test('list_workflow_runs gives what a run charged, or its list price marked as such', async () => {
+  const cases = [
+    // [the row, its cost in the text]
+    ['paid', { status: 'completed', totalcost: '0.045', chargedcost: '0.045' }, ', $0.045'],
+    ['discounted', { status: 'completed', totalcost: '0.045', chargedcost: '0.0225' }, ', $0.0225'],
+    ['free', { status: 'completed', totalcost: '0.045', chargedcost: '0' }, ', $0'],
+    // A step's charge is still due, or the run still runs: the list price so far.
+    ['due', { status: 'completed', totalcost: '0.045', chargedcost: null }, ', $0.045 list price'],
+    ['running', { status: 'running', totalcost: '0.015' }, ', $0.015 list price'],
+    ['just-started', { status: 'running', totalcost: '0' }, ''],
+    // The steps that finished before a run failed are charged.
+    ['failed', { status: 'failed', totalcost: '0.03', chargedcost: '0.03' }, ', $0.03'],
+    ['failed-at-once', { status: 'failed', totalcost: '0', chargedcost: '0' }, ', $0'],
+  ];
+  const fake = fakeClient({
+    '/Workflow/RunHistory': {
+      result: true,
+      errors: [],
+      total: String(cases.length),
+      workflowruns: cases.map(([name, row]) => ({ workflowtoken: `run-${name}`, workflowslug: name, ...row })),
+    },
+  });
+  await withClient(fake, async client => {
+    const result = await client.callTool({ name: 'list_workflow_runs', arguments: {} });
+    assert.notEqual(result.isError, true, result.content[0].text);
+    const lines = result.content[0].text.split('\n').filter(line => line.includes('(token `'));
+    assert.deepEqual(
+      lines.map(line => line.slice(line.indexOf(': ') + 2)),
+      cases.map(([name, row, cost]) => `${row.status}${cost} (token \`run-${name}\`)`),
+    );
+    assert.deepEqual(
+      result.structuredContent.runs.map(run => [run.listPriceUsd, run.chargedUsd]),
+      cases.map(([, row]) => [Number(row.totalcost), row.chargedcost === undefined ? undefined : row.chargedcost === null ? null : Number(row.chargedcost)]),
+    );
+  });
+});
+
 // ---------------------------------------------------------------------------
 // The change summary lists what changes inside a step
 // ---------------------------------------------------------------------------

@@ -468,7 +468,7 @@ Example, "two banner images for my bakery's weekend sale, warm colors": \`get_ac
 
 ## Collect the results
 
-- A finished turn lists its \`modelRuns\`: the model runs Studio started for it, with their files and the cost of each, and \`get_agent_message\` keeps waiting while they run. \`mediaUrls\` are the file links in the reply text and often repeat them. Show every file: images inline when the client can, links for the rest.
+- A finished turn lists its \`modelRuns\`: the model runs Studio started for it, with their files and what each charged, and \`get_agent_message\` keeps waiting while they run. An amount marked as list price has no charge recorded yet: \`list_studio_results\` a moment later gives the amount charged. A failed run is not charged and shows no amount. \`mediaUrls\` are the file links in the reply text and often repeat them. Show every file: images inline when the client can, links for the rest.
 - Some turns hand the work to the background. The reply says so, and the files arrive later: keep following \`nextAction\`, or check \`list_studio_results\`.
 - If fewer results came back than the user asked for, check \`list_studio_results\` for runs still going before you offer a follow-up turn.
 - \`list_studio_results\` lists the model runs Studio started for this key's account in this workspace, newest first and across all sessions, with status, outputs, cost, creation time and, for a model that takes a prompt, the prompt. It reads at most the 100 most recent runs: for a period, pass \`since\` with \`limit\` 100, and when the result says older runs may be missing, tell the user the list starts at its oldest run.
@@ -671,7 +671,7 @@ Where to see costs afterwards:
 
 - A finished model task's result shows its cost, or its list price until the charge is recorded; \`get_task_price\` gives the cost of any task.
 - A workflow run reports its cost so far and, once settled, the amount charged. \`list_workflow_runs\` shows past runs.
-- A Studio or Workflow Agent reply shows the chat part of the turn as Agent usage. \`list_studio_results\` shows the cost of each model run Studio started.
+- A Studio or Workflow Agent reply shows the chat part of the turn as Agent usage. \`list_studio_results\` shows what each model run Studio started charged, or its list price until the charge is recorded.
 - \`get_agent_activity\` (usage) shows what an agent spent this month and its ledger in USD: AI usage, model runs, plan payments and funds added from its page.
 - \`get_account\` with \`recent_transactions\` lists the wallet's latest rows: each amount, what it paid for and whether it took from the wallet or added to it. A USAGE (AGENT PLAN) row is AI usage an agent's plan covered: no money moved, so never count it as a charge. Use it to check that a charge or a credit landed. A team's wallet is shared, so its list holds the activity of the whole team. A credit transfer shows as a TRANSFER row and as the deposit rows it moved, so count one of them.
 - \`get_controls\` with \`usage\` month or day shows this month's or today's spending by way in, team member, API key and agent.

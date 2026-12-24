@@ -8,6 +8,7 @@ import {
   truncate,
   unixToIso,
 } from './api.js';
+import { formatPrice } from './format.js';
 import { MODEL_ANSWER_LABEL, quotedSubItem } from './quoted-text.js';
 import { outputWarnings, warningsSubItem } from './run-warnings.js';
 
@@ -33,22 +34,28 @@ export const studioRunSchema = z.object({
   })),
   text: z.string().optional(),
   prompt: z.string().optional(),
-  costUsd: z.number().nullable().optional(),
+  costUsd: z.number().nullable().optional()
+    .describe('What the run charged, after any discount. Where no charge is recorded, as in the moment after it ends, '
+      + 'its list price: the text says which. 0 or null for a run with no charge; a run stopped while it was running '
+      + 'can still be charged when its work ends.'),
   createdAt: z.string().optional(),
   endedAt: z.string().optional(),
   elapsedSeconds: z.number().nullable().optional(),
 }).loose();
 
-/** A run as this server reads it. Its warnings show in the text only: structuredStudioRun leaves them out. */
-export type StudioRun = z.infer<typeof studioRunSchema> & { warnings?: string[] };
+/**
+ * A run as this server reads it. Its warnings, and the words that say what its cost is when that is not simply what it
+ * charged, show in the text only: structuredStudioRun leaves them out.
+ */
+export type StudioRun = z.infer<typeof studioRunSchema> & { warnings?: string[]; costNote?: string };
 
 /**
- * A run as a result's structured content gives it, without its warnings. A client keeps the output schema it listed,
- * and a run listed before this version refused a key it did not know, so this version shows them in the text only.
+ * A run as a result's structured content gives it, without what only its text says. A client keeps the output schema it
+ * listed, and a run listed before 2.10.0 refused a key it did not know, so those two show in the text only.
  */
 export function structuredStudioRun(run: StudioRun): StudioRun {
-  if (!Object.hasOwn(run, 'warnings')) return run;
-  const { warnings: _warnings, ...rest } = run;
+  if (!Object.hasOwn(run, 'warnings') && !Object.hasOwn(run, 'costNote')) return run;
+  const { warnings: _warnings, costNote: _costNote, ...rest } = run;
   return rest;
 }
 
@@ -126,6 +133,26 @@ function runPrompt(parameters: unknown): string | undefined {
   return truncate(value.prompt.trim(), MAX_PROMPT);
 }
 
+/**
+ * What a run cost, and the words for an amount that is not simply what it charged. Wiro gives a finished run's charge as
+ * chargedcost, null in the moment before it is recorded; one of Studio's older runs has none. totalcost is the list
+ * price, which a failed run keeps although it is never charged.
+ */
+function runCost(row: Record<string, unknown>, state: StudioRun['state']): Pick<StudioRun, 'costUsd' | 'costNote'> {
+  const list = toNumber(row.totalcost);
+  const charged = toNumber(row.chargedcost);
+  if (charged === null) {
+    if (state === 'failed' || state === 'cancelled') return { costUsd: null };
+    if (list === null || list <= 0) return { costUsd: list };
+    const due = state === 'completed' && row.chargedcost === null;
+    return { costUsd: list, costNote: due ? 'list price; the charged amount is not recorded yet' : 'list price' };
+  }
+  const discounted = list !== null && list > 0 && Math.abs(list - charged) > 1e-9;
+  return discounted && (charged > 0 || state === 'completed')
+    ? { costUsd: charged, costNote: `charged, list price $${formatPrice(list)}` }
+    : { costUsd: charged };
+}
+
 export function toStudioRun(row: Record<string, unknown>): StudioRun {
   const model = isPlainObject(row.model) ? row.model : {};
   const owner = asString(model.slugowner);
@@ -133,17 +160,18 @@ export function toStudioRun(row: Record<string, unknown>): StudioRun {
   const text = llmAnswer(row.outputs);
   const warnings = outputWarnings(row.outputs);
   const prompt = runPrompt(row.parameters);
+  const state = runState(row);
   return {
     id: asString(row.id) ?? '',
     ...(owner && project ? { model: `${owner}/${project}` } : {}),
     ...(asString(model.title) ? { modelTitle: asString(model.title) } : {}),
     status: asString(row.status) ?? 'unknown',
-    state: runState(row),
+    state,
     outputs: mediaOutputs(row.outputs),
     ...(text ? { text: truncate(text, MAX_RUN_TEXT) } : {}),
     ...(warnings.length > 0 ? { warnings } : {}),
     ...(prompt ? { prompt } : {}),
-    costUsd: toNumber(row.totalcost),
+    ...runCost(row, state),
     ...(unixToIso(row.createtime) ? { createdAt: unixToIso(row.createtime) } : {}),
     ...(unixToIso(row.endtime) ? { endedAt: unixToIso(row.endtime) } : {}),
     elapsedSeconds: toNumber(row.elapsedseconds),
@@ -202,7 +230,9 @@ export async function readStudioRunPage(
 export function formatStudioRun(run: StudioRun): string {
   const label = run.model ?? run.modelTitle ?? 'model';
   const parts = [`- \`${label}\` ${run.state}`];
-  if (run.costUsd !== null && run.costUsd !== undefined && run.costUsd > 0) parts.push(`($${run.costUsd})`);
+  if (typeof run.costUsd === 'number' && (run.costUsd > 0 || run.costNote)) {
+    parts.push(`($${formatPrice(run.costUsd)}${run.costNote ? ` ${run.costNote}` : ''})`);
+  }
   if (run.createdAt) parts.push(`created ${run.createdAt}`);
   const lines = [parts.join(' ')];
   if (run.prompt) {

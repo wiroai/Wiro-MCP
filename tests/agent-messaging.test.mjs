@@ -1413,9 +1413,11 @@ test('list_studio_results filters by state and time and keeps run tokens private
           model: { slugowner: 'acme', slugproject: 'llm' },
           outputs: [{ contenttype: 'raw', content: { prompt: 'p', answer: ['Twelve ', 'words.'], raw: 'private raw' } }],
           totalcost: '0.001',
+          chargedcost: '0.001',
+          discountamount: '0',
           createtime: '1700000200',
         },
-        { id: 1, status: 'task_postprocess_end', terminal: true, success: false, outputs: [], totalcost: '0', createtime: '1600000000' },
+        { id: 1, status: 'task_postprocess_end', terminal: true, success: false, outputs: [], totalcost: '0', chargedcost: '0', discountamount: '0', createtime: '1600000000' },
       ],
     },
   });
@@ -1449,6 +1451,56 @@ test('list_studio_results filters by state and time and keeps run tokens private
 
     const badSince = await client.callTool({ name: 'list_studio_results', arguments: { since: 'yesterday-ish' } });
     assert.equal(badSince.isError, true);
+  });
+});
+
+test('a Studio run says what it charged, or its list price marked as such, and no amount when it failed', async () => {
+  const finished = { status: 'task_postprocess_end', terminal: true, success: true, outputs: [], totalcost: '0.04' };
+  const cases = [
+    // [the row, its amount in the text, costUsd in the structured run]
+    ['paid', { ...finished, chargedcost: '0.0400000000', discountamount: '0' }, '($0.04)', 0.04],
+    ['discounted', { ...finished, totalcost: '0.003', chargedcost: '0.0015', discountamount: '0.0015' }, '($0.0015 charged, list price $0.003)', 0.0015],
+    ['free', { ...finished, chargedcost: '0', discountamount: '0.04' }, '($0 charged, list price $0.04)', 0],
+    // A tiny charge reads as a price, never as 5.6e-7.
+    ['tiny', { ...finished, totalcost: '0.00000056', chargedcost: '0.00000056', discountamount: '0' }, '($0.00000056)', 0.00000056],
+    ['not-recorded-yet', { ...finished, chargedcost: null, discountamount: null }, '($0.04 list price; the charged amount is not recorded yet)', 0.04],
+    // One of Studio's older runs has no charge field at all.
+    ['older', finished, '($0.04 list price)', 0.04],
+    // A failed run keeps its list price and is never charged.
+    ['failed', { ...finished, success: false, chargedcost: '0', discountamount: '0' }, null, 0],
+    ['failed-older', { ...finished, success: false }, null, null],
+    ['stopped-in-the-queue', { ...finished, status: 'task_cancel', success: false, chargedcost: '0', discountamount: '0' }, null, 0],
+    // Stopped after it had started, a run can still be charged.
+    ['stopped-running', { ...finished, status: 'task_cancel', success: false, chargedcost: '0.04', discountamount: '0' }, '($0.04)', 0.04],
+    ['running', { ...finished, status: 'task_start', terminal: false, success: null, totalcost: '0' }, null, 0],
+  ];
+  const fake = fakeClient({
+    '/Studio/Tasks': {
+      result: true,
+      errors: [],
+      tasks: cases.map(([name, row], index) => ({ id: index + 1, createtime: '1700000000', model: { slugowner: 'acme', slugproject: name }, ...row })),
+    },
+  });
+
+  await withClient(fake, async client => {
+    const { tools } = await client.listTools();
+    const listed = tools.find(tool => tool.name === 'list_studio_results');
+    assert.match(listed.description, /A run's cost is what it charged; until its charge is recorded, a moment after it ends, it is the list price, marked as such\. A failed run is not charged and shows no cost\./);
+    const cost = listed.outputSchema.properties.runs.items.properties.costUsd;
+    assert.match(cost.description, /^What the run charged, after any discount\./);
+
+    const result = await client.callTool({ name: 'list_studio_results', arguments: {} });
+    assert.notEqual(result.isError, true, textOf(result));
+    const lines = textOf(result).split('\n').filter(line => line.startsWith('- `'));
+    assert.deepEqual(lines, cases.map(([name, row, amount]) => {
+      const state = row.success ? 'completed' : row.status === 'task_start' ? 'running' : row.status === 'task_cancel' ? 'cancelled' : 'failed';
+      return `- \`acme/${name}\` ${state} ${amount ? `${amount} ` : ''}created 2023-11-14T22:13:20.000Z`;
+    }));
+    assert.deepEqual(result.structuredContent.runs.map(run => run.costUsd), cases.map(entry => entry[3]));
+    // The words of an amount are the text's: the structured run has no key an earlier listing does not know.
+    for (const run of result.structuredContent.runs) {
+      assert.deepEqual(Object.keys(run).filter(key => !(key in listed.outputSchema.properties.runs.items.properties)), []);
+    }
   });
 });
 

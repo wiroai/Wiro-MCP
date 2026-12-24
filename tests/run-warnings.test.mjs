@@ -305,6 +305,8 @@ function studioRow(content) {
     model: { slugowner: 'meta', slugproject: 'muse-glimmer-1-5-30b' },
     outputs: [{ contenttype: 'raw', content }],
     totalcost: '0.003',
+    chargedcost: '0.003',
+    discountamount: '0',
     createtime: '1797802174',
   };
 }
