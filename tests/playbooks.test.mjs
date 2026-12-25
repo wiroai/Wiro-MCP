@@ -739,9 +739,9 @@ test('the playbooks say a model with a 100% discount runs free, with any balance
   const { models, billing } = PLAYBOOKS;
   // Below 100% coupon credit and store revenue still pay first, at the list price.
   assert.match(models, /- Prices are list prices\. A model that shows the user's discount takes it off the part of a charge paid from deposits; coupon credit and store revenue pay first, at the list price\. At 100% a run of that model is free: nothing is taken from any balance, coupon credit and store revenue included\./);
-  assert.match(models, /- A run is refused with "Insufficient balance" when the spendable balance for that model is under \$0\.50, unless the user's discount on that model is 100%: such a run starts with any balance\./);
-  assert.match(billing, /- Model run: refused with "Insufficient balance" when the spendable balance for that model is under \$0\.50\. Training a model needs \$10\. Neither applies to a model with a 100% discount for the user: its runs start with any balance\./);
+  assert.match(models, /- A run is refused with "Insufficient balance" when the spendable balance for that model does not cover the least the run can cost, or is under \$0\.50, unless the user's discount on that model is 100%: such a run starts with any balance\./);
+  assert.match(billing, /- Model run: refused with "Insufficient balance" when the spendable balance for that model does not cover the least the run can cost, or is under \$0\.50\. Training a model needs \$10\. Neither applies to a model with a 100% discount for the user: its runs start with any balance\./);
   assert.match(billing, /When it shows the user's discount, take it off the part the deposits will pay; at 100% the run costs nothing\./);
   // The workflow floor is not lifted by a discount.
-  assert.match(billing, /- Workflow run or resume: the wallet must hold \$0\.50 for each model step that will run, counted up to the breakpoint when one is set\.\n/);
+  assert.match(billing, /- Workflow run or resume: the wallet must hold the least the model steps that will run can cost, each counted as at least \$0\.50, up to the breakpoint when one is set\.\n/);
 });

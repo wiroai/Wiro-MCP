@@ -1887,12 +1887,12 @@ test('run_workflow refuses masked placeholder values as inputs', async () => {
 
 test('run_workflow says where funds are added when the wallet is below the minimum', async () => {
   const fake = fakeClient({
-    '/Workflow/Run': { result: false, errors: [{ code: 97, message: 'Insufficient wallet balance.' }] },
+    '/Workflow/Run': { result: false, errors: [{ code: 97, message: 'Insufficient balance: this workflow needs at least $2.40 in your balance to start. Add funds, then run it again.' }] },
   });
   await withClient(fake, async client => {
     const result = await client.callTool({ name: 'run_workflow', arguments: { slug: 'fox-maker-Ab3xZ', wait_seconds: 0 } });
     assert.equal(result.isError, true);
-    assert.match(result.content[0].text, /Insufficient wallet balance\. The wallet does not cover this workflow's minimum balance\. Funds are added at https:\/\/wiro\.ai\/panel\/wallet\/deposit\/credit-card \(for a team project, select that team in the dashboard first\); get_account shows the balance\./);
+    assert.match(result.content[0].text, /this workflow needs at least \$2\.40 in your balance to start\. Add funds, then run it again\. Funds are added at https:\/\/wiro\.ai\/panel\/wallet\/deposit\/credit-card \(for a team project, select that team in the dashboard first\); get_account shows the balance\./);
     assert.deepEqual(fake.calls.map(call => call.path), ['/Workflow/Run']);
   });
 });

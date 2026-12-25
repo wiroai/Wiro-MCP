@@ -3,6 +3,15 @@
 Notable changes to `@wiro-ai/wiro-mcp`. Releases before 2.0.0 are described on the
 [GitHub Releases](https://github.com/wiroai/Wiro-MCP/releases) page.
 
+## 2.11.1 (2026-12-26)
+
+### Changed
+
+- The playbooks and `run_workflow` say what a start needs: the wallet must hold the least the run can cost, and at least
+  $0.50. A run or a workflow it does not cover is refused before anything runs, and the message names the amount.
+- After such a refusal the assistant is told to give the two amounts the message names and to offer settings that cost
+  less, such as a lower resolution.
+
 ## 2.11.0 (2026-12-25)
 
 ### Added
