@@ -3,6 +3,18 @@
 Notable changes to `@wiro-ai/wiro-mcp`. Releases before 2.0.0 are described on the
 [GitHub Releases](https://github.com/wiroai/Wiro-MCP/releases) page.
 
+## Unreleased
+
+### Added
+
+- `deploy_agent` takes the user's time zone as `timezone`, such as "Europe/Istanbul". The agent's scheduled tasks run on
+  it, and the agent reads and gives times in it.
+  - The assistant sends the user's own when it knows it, and does not ask for it. Left out, the agent starts in UTC, as
+    before.
+  - The quote names the time zone before anything is paid, and the deploy result names the one the agent has.
+    `update_agent` changes it later.
+  - A name that is no time zone, or an offset such as "+03:00", is refused before anything is read or quoted.
+
 ## 2.11.1 (2026-12-25)
 
 ### Changed

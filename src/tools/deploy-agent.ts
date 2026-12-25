@@ -76,9 +76,27 @@ function bindAfterDeployNote(credentials: Array<{ key: string }>): string {
   return credentials.some(item => item.key === WIRO_PROJECT_CREDENTIAL) ? ` ${BIND_AFTER_DEPLOY}` : '';
 }
 
-const DEFAULT_TASKS_NOTE = 'They came with this build, with default text and schedules, run in UTC until the time zone is '
-  + `changed, and every run uses ${AGENT_AI_USAGE}. Agree with the user which to keep: manage_agent_custom_skill `
-  + '(upsert) changes a task\'s text or schedule, and enabled false turns it off.';
+const DEFAULT_TASKS_NOTE = `They came with this build, with default text and schedules, and every run uses ${AGENT_AI_USAGE}. `
+  + 'Agree with the user which to keep: manage_agent_custom_skill (upsert) changes a task\'s text or schedule, and '
+  + 'enabled false turns it off.';
+
+// What an agent deployed without a time zone runs on.
+const DEFAULT_TIME_ZONE = 'UTC';
+
+/** A time zone's name as given, or an error for a name that is none, before anything is quoted. */
+function checkedTimeZone(value: string | undefined): string | undefined {
+  const zone = value?.trim();
+  if (!zone) return undefined;
+  try {
+    // An offset such as "+03:00" is not a name: it knows no daylight saving time, and Wiro refuses it.
+    if (!/^[A-Za-z]/.test(zone)) throw new RangeError(zone);
+    new Intl.DateTimeFormat('en', { timeZone: zone });
+    return zone;
+  } catch {
+    throw new Error(`Nothing was quoted or deployed: timezone ${quotedSpan(zone)} is not a time zone. Use an IANA name such as `
+      + '"Europe/Istanbul", or leave it out for UTC.');
+  }
+}
 
 const quoteApprovalPolicySchema = z.object({
   enabled: z.boolean(),
@@ -144,7 +162,7 @@ const customSkillSchema = z.object({
   description: z.string().max(500).optional()
     .describe('Short description shown in the dashboard.'),
   interval: z.string().max(100).optional()
-    .describe('A 5-field cron expression in the agent\'s timezone (UTC until changed with update_agent), for example "0 9 * * 1-5". Setting it makes the entry a scheduled task. Left out, a scheduled task that comes with the template keeps the template\'s schedule.'),
+    .describe('A 5-field cron expression in the agent\'s time zone (timezone, UTC when it is left out), for example "0 9 * * 1-5". Setting it makes the entry a scheduled task. Left out, a scheduled task that comes with the template keeps the template\'s schedule.'),
   enabled: z.boolean().optional()
     .describe('Whether the entry is on (default true). false turns off a scheduled task that comes with the template.'),
 });
@@ -270,8 +288,15 @@ function slugList(slugs: readonly string[]): string {
   return slugs.map(slug => `\`${slug}\``).join(', ');
 }
 
+/** The time zone the new agent starts with. The structured quote has no key for it: a client that listed an earlier version refuses one. */
+function quoteTimeZoneLine(timeZone: string | undefined): string {
+  return timeZone
+    ? `- Time zone: ${timeZone}. Its scheduled tasks run on it.`
+    : `- Time zone: ${DEFAULT_TIME_ZONE}, since no timezone was given. Its scheduled tasks run on it. When you know the user's own, call again with timezone first.`;
+}
+
 /** titles names a custom build's skills as people see them. */
-function quoteText(quote: Quote, credentials?: Record<string, unknown>, titles?: ReadonlyMap<string, string>): string {
+function quoteText(quote: Quote, timeZone: string | undefined, credentials?: Record<string, unknown>, titles?: ReadonlyMap<string, string>): string {
   const what = quote.kind === 'template'
     ? `${quote.title}, from the template ${quote.template?.title ?? ''} (\`${quote.template?.slug ?? ''}\`)`
     : `${quote.title}, a custom build${quote.skills?.length ? ` with ${quote.skills.map(name => skillLabel(name, titles)).join(', ')}` : ' with no extra skills'}`;
@@ -286,11 +311,12 @@ function quoteText(quote: Quote, credentials?: Record<string, unknown>, titles?:
   ];
   const otherPlans = otherPlansLine(quote);
   if (otherPlans) lines.push(otherPlans);
+  lines.push(quoteTimeZoneLine(timeZone));
   if (quote.teamSessionMode) lines.push(`- Chats: ${TEAM_CHATS_NOTE}`);
   if (quote.chatSetup) lines.push(`- Setup from chat: ${chatSetupLabel(quote.chatSetup)}`);
   if (quote.customSkills?.length) {
     const scheduled = quote.customSkills.some(skill => skill.kind === 'scheduled_task');
-    lines.push(`- Custom skills and scheduled tasks: ${quote.customSkills.map(skill => customSkillLine(skill, skill.replacesTemplateEntry)).join('; ')}.${scheduled ? ` Scheduled tasks run in UTC until the time zone is changed, and every run uses ${AGENT_AI_USAGE}.` : ''}`);
+    lines.push(`- Custom skills and scheduled tasks: ${quote.customSkills.map(skill => customSkillLine(skill, skill.replacesTemplateEntry)).join('; ')}.${scheduled ? ` Scheduled tasks run in ${timeZone ?? DEFAULT_TIME_ZONE} time, and every run uses ${AGENT_AI_USAGE}.` : ''}`);
   }
   if (quote.kind === 'custom') {
     lines.push(`- Scheduled tasks: a custom build comes with the tasks its skills bring, and every run uses ${AGENT_AI_USAGE}. The deploy result names the tasks that are on, and they can be changed or turned off. A build whose skills bring none gets a starter task, which stays off until it is written and turned on with manage_agent_custom_skill.`);
@@ -397,6 +423,7 @@ function deployedText(
   if (missing.length > 0) {
     lines.push(`- Not found on the new agent: ${missing.map(skill => `\`${skill.key}\``).join(', ')}. get_my_agent shows its custom skills; manage_agent_custom_skill adds them.`);
   }
+  lines.push(`- Time zone: ${agent.timezone?.trim() || DEFAULT_TIME_ZONE}. Its scheduled tasks run on it, and update_agent (timezone) changes it.`);
   if (startsCollaborative(agent)) lines.push(`- Chats: ${TEAM_CHATS_NOTE}`);
   if (agent.chatSetup) lines.push(`- Setup from chat: ${chatSetupLabel(agent.chatSetup)}. update_agent (chat_setup) changes it.`);
   if (defaultTasks.length > 0) {
@@ -474,6 +501,8 @@ export function registerDeployAgent(server: McpServer, client: WiroClient): void
           .describe('Optional custom instructions or scheduled tasks added at deployment, or changes to the ones the template comes with. They are checked before the quote.'),
         chat_setup: z.enum(CHAT_SETUP_MODES).optional()
           .describe(`${CHAT_SETUP_DESCRIPTION} Left out, the agent starts with "all". Set it here to deploy an agent for customers with it off from the start; update_agent changes it later.`),
+        timezone: z.string().max(100).optional()
+          .describe('Optional: the user\'s IANA time zone, such as "Europe/Istanbul" or "America/New_York". The agent\'s scheduled tasks run on it, and the agent reads and gives times in it. Send the user\'s own when you know it, without asking for it. Left out, the agent starts in UTC; update_agent changes it later.'),
         connectors: z.array(z.string().min(1).max(30)).optional()
           .describe('Optional: connectors to choose for the agent, by slug from list_agent_connectors, such as ["gmail", "notion"], at most 50 different ones, as the Connectors step of the build page on wiro.ai picks them. Choosing connects nothing and asks for no key: the agent keeps them, its Connectors tab lists them first, and connect_agent_connector connects each one after the deploy. They are checked against the catalog before the quote. A chat channel such as telegram is not a connector: it is set with credentials.'),
         confirm_charge_usd: z.number().min(0).max(100_000).optional()
@@ -518,6 +547,7 @@ export function registerDeployAgent(server: McpServer, client: WiroClient): void
           throw new Error('skills are only used for a custom build. Deploy the template first, then change its skills with apply_agent_skills.');
         }
         if (custom && !args.title) throw new Error('title is required for a custom build.');
+        const timeZone = checkedTimeZone(args.timezone);
 
         const requestedCustomSkills = args.custom_skills ?? [];
         // Keys, schedules and empty texts are checked before anything is read.
@@ -711,7 +741,7 @@ export function registerDeployAgent(server: McpServer, client: WiroClient): void
           return {
             content: [{
               type: 'text' as const,
-              text: `${lead}${quoteText(quote, credentials, quoteTitles)}\n\nAsk the user to approve this charge. Then call deploy_agent again with the same arguments plus confirm_charge_usd ${quote.priceUsd} and confirm: true.${credentialsNote}`,
+              text: `${lead}${quoteText(quote, timeZone, credentials, quoteTitles)}\n\nAsk the user to approve this charge. Then call deploy_agent again with the same arguments plus confirm_charge_usd ${quote.priceUsd} and confirm: true.${credentialsNote}`,
             }],
             structuredContent: {
               stage: 'quote' as const,
@@ -733,6 +763,7 @@ export function registerDeployAgent(server: McpServer, client: WiroClient): void
           ...(args.description ? { description: args.description } : {}),
           ...(args.cover ? { cover: args.cover } : {}),
           ...(args.chat_setup ? { chatsetup: args.chat_setup } : {}),
+          ...(timeZone ? { timezone: timeZone } : {}),
           // Only when some are chosen: an agent deploys with none, as before.
           ...(connectorsChosen.length > 0 ? { connectors: connectorsChosen } : {}),
           ...(custom ? { skills: Object.fromEntries(skillNames.map(name => [name, true])) } : {}),
