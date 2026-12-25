@@ -76,7 +76,7 @@ export function registerRunWorkflow(server: McpServer, client: WiroClient, notes
       title: 'Run a Wiro workflow',
       description: 'Start a workflow run and wait for it up to `wait_seconds`. Costs money: '
         + 'every model step is charged to the wallet like a normal model run when it '
-        + 'finishes, and the run needs at least $0.50 of balance per model step to start. '
+        + 'finishes, and to start, the wallet must hold the least the steps can cost, at least $0.50 for each. '
         + 'A started run keeps going until it ends, so tell the user the estimate and start it only '
         + 'after their yes. To try only the first steps, pass '
         + '`breakpoint_node_id`: the run stops after that step\'s layer and can be '
@@ -139,8 +139,8 @@ export function registerRunWorkflow(server: McpServer, client: WiroClient, notes
             throw new Error(`${(error as Error).message} ${spendLimitNote((error as Error).message, notes)}`);
           }
           if (hasErrorCode(error, 97)) {
-            throw new Error(`${(error as Error).message} The wallet does not cover this workflow's `
-              + 'minimum balance. Funds are added at https://wiro.ai/panel/wallet/deposit/credit-card (for a team project, '
+            throw new Error(`${(error as Error).message} `
+              + 'Funds are added at https://wiro.ai/panel/wallet/deposit/credit-card (for a team project, '
               + 'select that team in the dashboard first); get_account shows the balance.');
           }
           if (!isOutcomeUnknown(error)) throw error;
