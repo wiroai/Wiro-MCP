@@ -11,6 +11,7 @@ import {
   connectorLabel,
   listCatalogTitles,
   listConnections,
+  structuredConnection,
   type AgentConnection,
 } from '../utils/agent-connectors.js';
 import { textBlock } from '../utils/quoted-text.js';
@@ -216,7 +217,7 @@ export function registerGetMyAgent(server: McpServer, client: WiroClient): void 
           }],
           structuredContent: {
             agent,
-            ...(connections ? { connectors: connections } : {}),
+            ...(connections ? { connectors: connections.map(structuredConnection) } : {}),
             settled,
             ...(waitedSeconds !== undefined ? { waitedSeconds } : {}),
             advice,

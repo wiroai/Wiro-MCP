@@ -18,6 +18,7 @@ import {
   isNotConnectedError,
   listConnections,
   readConnector,
+  structuredConnection,
   toAgentConnections,
   type CatalogConnector,
 } from '../utils/agent-connectors.js';
@@ -283,7 +284,7 @@ export function registerSetAgentConnectorAccounts(server: McpServer, client: Wir
             accounts: saved,
             applied,
             ...(restart ? { restart } : {}),
-            ...(connection ? { connection } : {}),
+            ...(connection ? { connection: structuredConnection(connection) } : {}),
             message,
           },
         };

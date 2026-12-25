@@ -92,6 +92,11 @@ export const connectorDocsSchema = z.object({
   limits: z.string().optional(),
 });
 
+// The connector and the connection are loose, as get_model_schema's objects are: a client keeps the output schema it
+// listed, so one that lists this version takes a key a later version adds to them. A connector's regions and a
+// connection's region are such keys. An earlier version listed both objects strict, and a client that listed it
+// refuses a result with a key it does not know, so this version says the regions in the text only
+// (structuredConnector, structuredConnection).
 export const connectorSchema = z.object({
   slug: z.string(),
   title: z.string(),
@@ -110,9 +115,25 @@ export const connectorSchema = z.object({
   tools: z.array(connectorToolSchema),
   docs: connectorDocsSchema.optional(),
   updatedAt: z.string().optional(),
-});
+}).loose();
 
-export type CatalogConnector = z.infer<typeof connectorSchema>;
+/** A region a service keeps accounts in. An account is in one of them, and only that region's server knows it. */
+export interface ConnectorRegion {
+  /** What a connect sends as region, and what a connection names. */
+  key: string;
+  label: string;
+  /** Where the requests of a connection in this region go. */
+  host?: string;
+}
+
+/** A connector as this server reads it, with the regions to choose from where its service has them. */
+export type CatalogConnector = z.infer<typeof connectorSchema> & { regions?: ConnectorRegion[] };
+
+/** A connector as a result's structured content gives it: without its regions, which show in the text only. */
+export function structuredConnector(connector: CatalogConnector): CatalogConnector {
+  const { regions: _regions, ...rest } = connector;
+  return rest;
+}
 
 export const connectionSchema = z.object({
   connector: z.string(),
@@ -135,9 +156,16 @@ export const connectionSchema = z.object({
       + 'with. Left out when the agent has none; the connector then gives the agent nothing.'),
   savedFields: z.array(z.string()).describe('The fields that hold a saved value. Values are never shown.'),
   lastError: z.string().optional(),
-});
+}).loose();
 
-export type AgentConnection = z.infer<typeof connectionSchema>;
+/** A connection as this server reads it, with the key of the region it is in where its connector has regions. */
+export type AgentConnection = z.infer<typeof connectionSchema> & { region?: string };
+
+/** A connection as a result's structured content gives it: without its region, which shows in the text only. */
+export function structuredConnection(connection: AgentConnection): AgentConnection {
+  const { region: _region, ...rest } = connection;
+  return rest;
+}
 
 type Row = Record<string, unknown>;
 
@@ -211,6 +239,16 @@ function waysOf(authType: string, fields: ConnectorField[], modes: string[]): Co
   }
 }
 
+/** The regions of a catalog row. Nearly every connector has none: one address serves every account. */
+function toRegions(value: unknown): ConnectorRegion[] {
+  return (Array.isArray(value) ? value : []).filter(isPlainObject).flatMap((region) => {
+    const key = text(region.key);
+    if (!key) return [];
+    const host = text(region.host);
+    return [{ key, label: text(region.label) ?? key, ...(host ? { host } : {}) }];
+  });
+}
+
 /** One catalog row as /AgentConnector/List and Detail show it. */
 export function toCatalogConnector(row: Row): CatalogConnector {
   const authType = asString(row.authtype) ?? 'none';
@@ -251,6 +289,7 @@ export function toCatalogConnector(row: Row): CatalogConnector {
   const iconUrl = text(row.iconurl);
   const websiteUrl = text(row.websiteurl);
   const updatedAt = unixToIso(row.updatedat);
+  const regions = toRegions(row.regions);
   return {
     slug,
     title: text(row.title) ?? slug,
@@ -268,6 +307,7 @@ export function toCatalogConnector(row: Row): CatalogConnector {
     tools,
     ...(docs ? { docs } : {}),
     ...(updatedAt ? { updatedAt } : {}),
+    ...(regions.length > 0 ? { regions } : {}),
   };
 }
 
@@ -314,6 +354,7 @@ export function toAgentConnection(row: Row): AgentConnection | null {
   const scope = text(row.scope);
   const projectId = asString(row.wiroprojectid)?.trim();
   const lastError = text(row.lasterror, 200);
+  const region = text(row.region);
   return {
     connector,
     title: text(row.title) ?? connector,
@@ -329,6 +370,7 @@ export function toAgentConnection(row: Row): AgentConnection | null {
     ...(projectId ? { projectId } : {}),
     savedFields: stringList(row.savedvariables),
     ...(lastError ? { lastError } : {}),
+    ...(region ? { region } : {}),
   };
 }
 
@@ -461,20 +503,40 @@ export function waysText(ways: readonly ConnectWay[]): string {
   return ways.map(way => WAY_WORDS[way]).join(', or ');
 }
 
-/** A connection's state in a few words. */
+/** Regions to choose from, in words: "`us` (US, mcp.amplitude.com) or `eu` (EU, mcp.eu.amplitude.com)". */
+export function regionsText(regions: readonly ConnectorRegion[]): string {
+  return regions.map(region => `\`${region.key}\` (${[region.label, region.host].filter(Boolean).join(', ')})`).join(' or ');
+}
+
+/**
+ * What to ask the user before a new connection to a connector with regions. Wiro takes a connect that names none to the
+ * service's first region, where an account of another one cannot sign in and its key does not work.
+ */
+export function regionQuestion(title: string, regions: readonly ConnectorRegion[]): string {
+  return `${title} keeps each account in one region: ${regionsText(regions)}. Ask the user which one their account is in, `
+    + 'and send it in region.';
+}
+
+/** Where a connection is, for a sentence or a state: " in region `eu`", or nothing for a connector without regions. */
+export function inRegionText(region: string | undefined): string {
+  return region ? ` in region \`${region}\`` : '';
+}
+
+/** A connection's state in a few words, with its region where the connector has regions. */
 export function connectionStateText(connection: AgentConnection | undefined): string {
   if (!connection) return 'not connected';
+  const where = inRegionText(connection.region);
   switch (connection.status) {
     case 'connected':
       return connection.catalogStatus && connection.catalogStatus !== 'active'
-        ? `connected, but the catalog no longer offers it (${connection.catalogStatus})`
-        : 'connected';
+        ? `connected${where}, but the catalog no longer offers it (${connection.catalogStatus})`
+        : `connected${where}`;
     case 'pending':
-      return 'sign-in started, not finished';
+      return `sign-in started${where}, not finished`;
     case 'reauth':
-      return 'needs a new sign-in';
+      return `needs a new sign-in${where}`;
     default:
-      return `the last sign-in failed${connection.lastError ? ` (${connection.lastError})` : ''}`;
+      return `the last sign-in failed${where}${connection.lastError ? ` (${connection.lastError})` : ''}`;
   }
 }
 
