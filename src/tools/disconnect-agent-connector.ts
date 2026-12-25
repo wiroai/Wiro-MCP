@@ -12,6 +12,7 @@ import {
   isLiveConnection,
   listConnections,
   readConnector,
+  structuredConnection,
   withCatalogWay,
   type AgentConnection,
 } from '../utils/agent-connectors.js';
@@ -174,7 +175,7 @@ export function registerDisconnectAgentConnector(server: McpServer, client: Wiro
             structuredContent: {
               ...base,
               disconnected: false,
-              connection,
+              connection: structuredConnection(connection),
               willClear,
               message,
               nextAction: {
@@ -203,7 +204,7 @@ export function registerDisconnectAgentConnector(server: McpServer, client: Wiro
           structuredContent: {
             ...base,
             disconnected: removed,
-            connection,
+            connection: structuredConnection(connection),
             revoked,
             ...(restart ? { restart } : {}),
             willClear: removed ? cleared : willClear,

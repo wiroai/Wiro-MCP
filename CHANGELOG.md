@@ -3,6 +3,28 @@
 Notable changes to `@wiro-ai/wiro-mcp`. Releases before 2.0.0 are described on the
 [GitHub Releases](https://github.com/wiroai/Wiro-MCP/releases) page.
 
+## 2.11.0 (2026-12-25)
+
+### Added
+
+- Regions. Some services keep each account in one region, such as the US or the EU, and only that region's server knows
+  it. `connect_agent_connector` takes the region the user's account is in as `region`, such as "eu".
+  - A new connection to a connector with regions asks for it: without `region` nothing is sent, and the answer names the
+    regions with their addresses for the assistant to ask the user.
+  - A connection keeps its region when `region` is left out. Another region starts over: the values and accounts are
+    given again, and a working connection is replaced only after the user's yes, as with any replace.
+  - A region the connector does not have, or a region for a connector that has none, is refused before anything is sent.
+- `list_agent_connectors` names a connector's regions, in the list and with `name`. The state of a connection says the
+  one it is in: "connected in region `eu`".
+
+### Changed
+
+- The connector and connection objects in the structured results of the connector tools and `get_my_agent` take keys a
+  later version adds. This version gives the regions in the text only, because a client that listed an earlier version
+  refuses a result with a key it does not know.
+
+A connector without regions reads and connects as before.
+
 ## 2.10.3 (2026-12-24)
 
 ### Fixed

@@ -372,6 +372,8 @@ turns on the scheduled tasks and custom skills that need one. While it is connec
 another project moves its tools there too.
 Where a connector has account choices, the agent acts only on the accounts you choose, also
 for a connector served by the service itself, such as TikTok Ads and its advertisers.
+Where a service keeps each account in one region, such as the US or the EU, a new connection
+takes the region your account is in (`region`) and stays in it.
 When an agent proposes a connection in its chat, a key goes in with `connect_agent_connector`,
 never in a message, and a sign-in or a Wiro project is never connected by a reply.
 

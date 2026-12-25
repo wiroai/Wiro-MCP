@@ -33,10 +33,14 @@ import {
   connectorFieldSchema,
   fieldsForMode,
   hangsOnConnector,
+  inRegionText,
   isAllowedRedirectUrl,
   listConnections,
   readConnector,
+  regionQuestion,
+  regionsText,
   signsIn,
+  structuredConnection,
   toAgentConnections,
   waysText,
   withCatalogWay,
@@ -135,7 +139,7 @@ function result(
   context: Context,
   state: State,
   message: string,
-  extra: Record<string, unknown> = {},
+  extra: Record<string, unknown> & { connection?: AgentConnection } = {},
   textExtra: string[] = [],
 ) {
   const lines = [`## ${context.connector.title}: ${state.replace(/_/g, ' ')}`, '', message, ...textExtra];
@@ -152,6 +156,7 @@ function result(
       state,
       message,
       ...extra,
+      ...(extra.connection ? { connection: structuredConnection(extra.connection) } : {}),
     },
   };
 }
@@ -205,6 +210,14 @@ function accountsRefusal(connector: CatalogConnector, accounts: Accounts): strin
   }
   const single = connector.accountPickers.find(picker => !picker.multiple && (accounts[picker.key]?.length ?? 0) > 1);
   return single ? `${single.label} takes one account. Nothing was sent.` : null;
+}
+
+/**
+ * What a sign-in that did not finish says on a connector with regions: an account in another region than the sign-in's
+ * cannot sign in there, and a connect that names no region stays in the one the connection has.
+ */
+function regionAgainText(connector: CatalogConnector): string {
+  return connector.regions ? ` Send region with it, the one the user's account is in: ${regionsText(connector.regions)}.` : '';
 }
 
 /** Account choices by label: "Advertisers", "Facebook Pages and Instagram accounts". */
@@ -349,12 +362,21 @@ function projectPreviewText(title: string, plan: ProjectPlan): string {
 
 async function connect(
   context: Context,
-  input: { values?: Values; mode?: ConnectMode; projectId?: string; redirectUrl?: string; accounts?: Accounts; confirm: boolean },
+  input: { values?: Values; mode?: ConnectMode; region?: string; projectId?: string; redirectUrl?: string; accounts?: Accounts; confirm: boolean },
 ) {
   const { client, agentGuid, connector, signal } = context;
   const hybrid = connector.ways.includes('sign_in') && connector.ways.includes('key');
   if (input.mode && !hybrid) {
     return errorResult(new Error(`${connector.title} connects only with ${waysText(connector.ways)}, so it takes no mode. Leave mode out.`));
+  }
+  const regions = connector.regions ?? [];
+  const asked = input.region?.trim().toLowerCase();
+  // By its key, or by the name the user sees.
+  const region = regions.find(each => each.key === asked || each.label.toLowerCase() === asked);
+  if (asked && !region) {
+    return errorResult(new Error(regions.length > 0
+      ? `${connector.title} has no region "${asked}". Its regions: ${regionsText(regions)}. Nothing was sent.`
+      : `${connector.title} has no regions. Leave region out. Nothing was sent.`));
   }
   const takesProject = connector.fields.some(field => field.project);
   if (input.projectId !== undefined && !takesProject) {
@@ -382,7 +404,7 @@ async function connect(
     const names = fields.filter(field => !field.project).map(field => field.name);
     return errorResult(new Error(`Unknown value${unknown.length > 1 ? 's' : ''} ${unknown.map(name => `"${name}"`).join(', ')}. `
       + `${connector.title} takes ${names.length > 0 ? names.map(name => `"${name}"`).join(', ') : 'no values'}`
-      + `${takesProject ? ', and project_id for its Wiro project' : ''}. Nothing was sent.`));
+      + `${takesProject ? ', and project_id for its Wiro project' : ''}${regions.length > 0 ? ', and region for the region the account is in' : ''}. Nothing was sent.`));
   }
   const secrets = secretsIn(values);
   const masked = Object.entries(values).filter(([, value]) => holdsSecretMask(value)).map(([name]) => name);
@@ -396,18 +418,36 @@ async function connect(
   const connections = await listConnections(client, agentGuid, signal);
   const listed = connectionOf(connections, connector.slug);
   const existing = listed ? withCatalogWay(listed, connector) : undefined;
-  const saved = new Set(existing?.savedFields ?? []);
+  // A connection keeps its region, and another region starts over: Wiro uses none of the values and accounts saved in
+  // the one it leaves. With no connection there is no region to keep, so the user says which.
+  const moves = Boolean(region && existing && existing.region !== region.key);
+  const askRegion = regions.length > 0 && !region && !existing;
+  const saved = new Set(moves ? [] : existing?.savedFields ?? []);
   const missing = fields.filter(field => field.required && !field.project
     && (Object.hasOwn(values, field.name) ? !fills(values[field.name]) : !saved.has(field.name)));
   const mode = hybrid ? input.mode ?? 'sign_in' : undefined;
   const signIn = signsIn(connector, input.mode);
-  if (missing.length > 0) {
+  if (askRegion || missing.length > 0) {
     const appKeys = missing.some(field => field.appKey);
-    return result('connect', context, 'setup_needed',
-      `${connector.title} needs ${missing.map(field => field.label).join(', ')} first.`
+    const needs = missing.length > 0
+      ? `${connector.title} needs ${missing.map(field => field.label).join(', ')} first.`
         + `${appKeys ? ' The sign-in uses the user\'s own app at the service, so its keys come with the connect call.' : ''}`
         + `${appKeys && connector.wiroApp ? ' Without an app of their own, the user can instead sign in with Wiro\'s own app, with nothing to type, on the agent\'s Connectors tab in the Wiro web app.' : ''}`
-        + ' Ask the user for them, then call connect_agent_connector again with them in values. Never put them in a message to an agent. Nothing was sent.',
+        + ' Ask the user for them, then call connect_agent_connector again with them in values. Never put them in a message to an agent.'
+      : '';
+    // Only the region is missing: the values given were not saved, so they go in again with it.
+    const sameValues = missing.length === 0 && Object.keys(values).length > 0;
+    const again = [
+      askRegion ? `region (${regions.map(each => `"${each.key}"`).join(' or ')})` : '',
+      missing.length > 0 ? `values for ${missing.map(field => field.name).join(', ')}` : '',
+      sameValues ? 'the same values' : '',
+    ].filter(Boolean).join(' and ');
+    return result('connect', context, 'setup_needed',
+      [
+        askRegion ? regionQuestion(connector.title, regions) : '',
+        needs,
+        `Nothing was sent${sameValues ? ', so send the same values again with it' : ''}.`,
+      ].filter(Boolean).join(' '),
       {
         ...(mode ? { mode } : {}),
         fields: fields.filter(field => !field.project),
@@ -420,12 +460,14 @@ async function connect(
             agent_guid: agentGuid,
             connector: connector.slug,
             ...(input.mode ? { mode: input.mode } : {}),
+            ...(region ? { region: region.key } : {}),
+            ...(input.redirectUrl ? { redirect_url: input.redirectUrl } : {}),
             ...(accounts ? { accounts } : {}),
           },
-          reason: `Call it again with values for ${missing.map(field => field.name).join(', ')} once the user gives them.`,
+          reason: `Call it again with ${again} once the user ${missing.length > 0 ? 'gives them' : 'says which'}.`,
         },
       },
-      ['', ...fieldNeedLines(missing)]);
+      missing.length > 0 ? ['', ...fieldNeedLines(missing)] : []);
   }
 
   const connectedNow = existing?.status === 'connected';
@@ -436,7 +478,8 @@ async function connect(
     // A connection that reads connected may still be one the service revoked, so nothing says it keeps working.
     const typedValues = connector.fields.some(field => !field.project);
     const replace = connectedNow
-      ? `${connector.title} is already connected${existing?.connectedAt ? ` (since ${existing.connectedAt})` : ''}. Connecting again replaces that connection${signIn ? ' once the new sign-in is approved; until then the current one stays as it is' : typedValues ? ' and its saved values' : ''}.`
+      ? `${connector.title} is already connected${inRegionText(existing?.region)}${existing?.connectedAt ? ` (since ${existing.connectedAt})` : ''}. Connecting again${moves ? inRegionText(region?.key) : ''} replaces that connection${signIn ? ' once the new sign-in is approved; until then the current one stays as it is' : typedValues ? ' and its saved values' : ''}.`
+        + `${moves && Object.keys(existing?.accounts ?? {}).length > 0 ? ' The accounts chosen for it are not carried over.' : ''}`
       : '';
     const pays = plan ? projectPreviewText(connector.title, plan) : '';
     const sendAgain = Object.keys(values).length > 0 ? ' Repeat the call with confirm: true and the same values.' : '';
@@ -454,6 +497,7 @@ async function connect(
             agent_guid: agentGuid,
             connector: connector.slug,
             ...(input.mode ? { mode: input.mode } : {}),
+            ...(region ? { region: region.key } : {}),
             ...(input.projectId !== undefined ? { project_id: input.projectId } : {}),
             ...(input.redirectUrl ? { redirect_url: input.redirectUrl } : {}),
             ...(accounts ? { accounts } : {}),
@@ -472,6 +516,7 @@ async function connect(
         slug: connector.slug,
         ...(Object.keys(values).length > 0 ? { values } : {}),
         ...(hybrid && input.mode ? { mode: input.mode === 'key' ? 'key' : 'oauth' } : {}),
+        ...(region ? { region: region.key } : {}),
         ...(input.projectId !== undefined ? { wiroprojectguid: input.projectId } : {}),
         ...(input.redirectUrl ? { redirecturl: input.redirectUrl.trim() } : {}),
         ...(accounts ? { accounts } : {}),
@@ -488,20 +533,22 @@ async function connect(
     const consent = ownApp
       ? 'Its consent page shows the user\'s own app.'
       : 'Its consent page names the agent\'s owner: its organization, team or account.';
+    const signsInTo = region?.key ?? existing?.region;
+    const where = signsInTo ? ` It is for an account${inRegionText(signsInTo)}.` : '';
     const after = input.redirectUrl
       ? `After approving, the browser goes to ${input.redirectUrl.trim()}.`
       : 'After approving, the browser lands on a page that says how it went.';
     // A sign-in with account choices acts only on the accounts chosen, and they are listed once it finishes. Wiro keeps
     // the accounts a connection holds through a new sign-in that sends none (a reconnect after it expired or was
-    // revoked, or a replace), so only a choice it lacks is asked for.
-    const toChoose = connector.accountPickers.filter(picker => !existing?.accounts[picker.key]?.length);
+    // revoked, or a replace), so only a choice it lacks is asked for. In another region it keeps none of them.
+    const toChoose = connector.accountPickers.filter(picker => moves || !existing?.accounts[picker.key]?.length);
     const kept = connector.accountPickers.filter(picker => !toChoose.includes(picker));
     const accountsLater = accounts
       ? ' The accounts given are saved with the connection once the sign-in finishes.'
       : `${kept.length > 0 ? ` The ${pickerLabels(kept)} chosen before stay through the new sign-in, and set_agent_connector_accounts changes them once it finishes.` : ''}`
         + `${toChoose.length > 0 ? ` Once it finishes, choose the ${pickerLabels(toChoose)} it may act on: set_agent_connector_accounts lists the ones the sign-in reaches.` : ''}`;
     return result('connect', context, 'authorize_in_browser',
-      `The user must open this link in their own browser and approve access within ${SIGN_IN_LINK_TTL_SECONDS / 60} minutes. Never open it for them. ${consent} `
+      `The user must open this link in their own browser and approve access within ${SIGN_IN_LINK_TTL_SECONDS / 60} minutes. Never open it for them.${where} ${consent} `
         + `${after}${accountsLater} Give the link to the user and check the status once they say they are done.`,
       {
         ...(mode ? { mode } : {}),
@@ -530,7 +577,7 @@ async function connect(
   const { tasks } = await agentAfterConnect(context, connections, plan?.row);
   const unpicked = connector.accountPickers.filter(picker => !connection?.accounts[picker.key]?.length);
   const message = [
-    `${connector.title} is connected${accounts ? ' with the accounts given' : ''}.`,
+    `${connector.title} is connected${inRegionText(connection?.region)}${accounts ? ' with the accounts given' : ''}.`,
     restartText(restart, applied),
     tasks.length > 0 ? `Scheduled tasks that need it run once it is loaded: ${tasks.join(', ')}. Every run uses ${AGENT_AI_USAGE}.` : '',
     unpicked.length > 0 ? `Choose the ${unpicked.map(picker => picker.label).join(' and ')} it may act on with set_agent_connector_accounts.` : '',
@@ -626,7 +673,7 @@ async function status(
       const unpicked = connector.accountPickers.filter(picker => !connection?.accounts[picker.key]?.length);
       const { tasks, running } = await agentAfterConnect(context, polled.value);
       return result('status', context, state, [
-        `${connector.title} is connected${connection?.connectedAt ? ` (since ${connection.connectedAt})` : ''}.`,
+        `${connector.title} is connected${inRegionText(connection?.region)}${connection?.connectedAt ? ` (since ${connection.connectedAt})` : ''}.`,
         // The sign-in's own answer went to the browser, so whether it reached the agent live is not known here.
         running ? LIVE_OR_RESTART_NOTE : '',
         tasks.length > 0 ? `Scheduled tasks that need it run once it is loaded: ${tasks.join(', ')}.` : '',
@@ -646,7 +693,7 @@ async function status(
     }
     case 'waiting_for_user':
       return result('status', context, state,
-        `The ${connector.title} sign-in has not finished yet. The link from connect works for ${SIGN_IN_LINK_TTL_SECONDS / 60} minutes; after that, connect again. If the user saw an error page, connect again.`,
+        `The ${connector.title} sign-in has not finished yet. The link from connect works for ${SIGN_IN_LINK_TTL_SECONDS / 60} minutes; after that, connect again. If the user saw an error page, connect again.${regionAgainText(connector)}`,
         {
           ...extraFields,
           nextAction: {
@@ -663,7 +710,7 @@ async function status(
         });
     case 'failed':
       return result('status', context, state,
-        `The latest ${connector.title} sign-in did not finish: ${failureText(connection?.lastError)}. Connect again with action connect.`,
+        `The latest ${connector.title} sign-in did not finish: ${failureText(connection?.lastError)}. Connect again with action connect.${regionAgainText(connector)}`,
         { ...extraFields, nextAction: connectAgain });
     case 'reauth_needed':
       return result('status', context, state,
@@ -685,7 +732,9 @@ export function registerConnectAgentConnector(server: McpServer, client: WiroCli
         + 'at once; the result never shows them again. A sign-in connector returns a link that the user must open in '
         + 'their own browser and approve within 10 minutes; never open it for them. A sign-in with the service\'s own '
         + 'OAuth uses the user\'s own app there: its keys (such as a client id and secret) go in values with the same '
-        + 'call. A connector that offers both takes mode sign_in or key. The wiro connector runs with a Wiro project and '
+        + 'call. A connector that offers both takes mode sign_in or key. Where a service keeps each account in one region, '
+        + 'such as the US or the EU, region names the one the user\'s account is in: ask them first. The wiro connector '
+        + 'runs with a Wiro project and '
         + 'gives the agent only Wiro\'s model, task and file upload tools, plus read-only docs search and playbooks: '
         + 'connecting it takes project_id from list_projects (or the project of this connection) and makes that project '
         + 'the agent\'s own Wiro project, as bind_agent_project does, so its calls count as the agent\'s own (its spend '
@@ -716,6 +765,10 @@ export function registerConnectAgentConnector(server: McpServer, client: WiroCli
           .describe('connect: the Connect card\'s values by field name, as list_agent_connectors shows them, for example {"apikey": "..."}. A json field takes the JSON value or its text. Values saved before are kept unless sent again; null or "" clears an optional one. Never echoed back.'),
         mode: z.enum(CONNECT_MODES).optional()
           .describe('connect, for a connector that connects either way: sign_in (the default) or key.'),
+        region: z.string().max(40).optional()
+          .describe('connect, for a connector with regions: the one the user\'s account is in, such as "eu"; '
+            + 'list_agent_connectors with its slug names them. A new connection asks for it. A connection keeps its region '
+            + 'when it is left out; another region starts over, with the values and accounts given again.'),
         project_id: z.string()
           .regex(PROJECT_ID_PATTERN, 'project_id must be the id of a project from list_projects, such as "12345". Nothing was sent.')
           .optional()
@@ -762,6 +815,7 @@ export function registerConnectAgentConnector(server: McpServer, client: WiroCli
         return await connect(context, {
           values: args.values,
           mode: args.mode,
+          region: args.region,
           projectId: args.project_id,
           redirectUrl: args.redirect_url,
           accounts: args.accounts,

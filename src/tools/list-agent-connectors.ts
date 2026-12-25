@@ -16,7 +16,10 @@ import {
   listCatalog,
   listConnections,
   readConnector,
+  regionQuestion,
   signsIn,
+  structuredConnection,
+  structuredConnector,
   waysText,
   withCatalogWay,
   type AgentConnection,
@@ -81,7 +84,8 @@ function summaryLine(connector: CatalogConnector, connections: AgentConnection[]
   const accountChoices = connector.accountPickers.length > 0
     ? `account choices: ${connector.accountPickers.map(picker => picker.label).join(', ')}`
     : '';
-  const details = [connector.category, wayShort(connector), accountChoices].filter(Boolean).join(', ');
+  const regions = connector.regions ? `regions: ${connector.regions.map(region => region.label).join(', ')}` : '';
+  const details = [connector.category, wayShort(connector), regions, accountChoices].filter(Boolean).join(', ');
   const state = connections ? ` [${connectionStateText(connectionOf(connections, connector.slug))}]` : '';
   const description = connector.description ? `: ${truncate(connector.description, DESCRIPTION_IN_LIST)}` : '';
   return `- **${connector.title}** (\`${connector.slug}\`, ${details})${state}${description}`;
@@ -138,12 +142,16 @@ function detailNextAction(connector: CatalogConnector, agentGuid: string | undef
       }
       : undefined;
   }
+  // A connection keeps its region, so only a new one asks for it.
+  const region = connector.regions && !connection
+    ? `Ask the user which region their account is in (${connector.regions.map(each => `"${each.key}"`).join(' or ')}) and send it in region. `
+    : '';
   const needed = stillNeeded(connector, connection);
   if (needed.length > 0) {
     return {
       tool: 'connect_agent_connector',
       arguments: args,
-      reason: `Ask the user for ${needed.join(', ')}, then call it with them in values. Never ask for them in a message to an agent.`,
+      reason: `${region}Ask the user for ${needed.join(', ')}, then call it with them in values. Never ask for them in a message to an agent.`,
     };
   }
   if (connector.ways.includes('project')) {
@@ -156,9 +164,9 @@ function detailNextAction(connector: CatalogConnector, agentGuid: string | undef
   return {
     tool: 'connect_agent_connector',
     arguments: args,
-    reason: signsIn(connector)
+    reason: region + (signsIn(connector)
       ? 'This returns the sign-in link for the user to open in their own browser.'
-      : 'This connects it; get the user\'s yes first.',
+      : 'This connects it; get the user\'s yes first.'),
   };
 }
 
@@ -168,6 +176,7 @@ function formatDetail(connector: CatalogConnector, connection: AgentConnection |
   if (connector.description) lines.push(connector.description, '');
   if (connector.category) lines.push(`**Category:** ${connector.category}`);
   lines.push(`**Connects with:** ${waysText(connector.ways)}${hybrid ? ' (mode sign_in or key)' : ''}`);
+  if (connector.regions) lines.push(`**Region:** ${regionQuestion(connector.title, connector.regions)}`);
   if (connector.websiteUrl) lines.push(`**Website:** ${connector.websiteUrl}`);
   if (agentGuid) {
     const accounts = connection ? accountsText(connection, connector.accountPickers) : '';
@@ -237,7 +246,8 @@ export function registerListAgentConnectors(server: McpServer, client: WiroClien
         + 'each one connects: key (values typed on its Connect card, such as an API key), sign_in (a link the user '
         + 'approves in their own browser) or project (a Wiro project). search and category narrow the list. Pass name '
         + 'with a connector\'s slug for that connector in full: each value to ask the user for with where it comes '
-        + 'from, the account choices to make once connected, the tools the agent gets and the setup and revoke steps. '
+        + 'from, the regions to choose from where its service keeps accounts in several, the account choices to make '
+        + 'once connected, the tools the agent gets and the setup and revoke steps. '
         + 'With agent_guid, each connector also shows its state on that agent and the agent\'s connections are listed. '
         + 'connect_agent_connector connects one. Chat channels such as Telegram are not connectors: set_agent_credentials '
         + 'sets them.',
@@ -277,7 +287,7 @@ export function registerListAgentConnectors(server: McpServer, client: WiroClien
                 structuredContent: {
                   connectors: [],
                   total: 0,
-                  ...(connections ? { connections } : {}),
+                  ...(connections ? { connections: connections.map(structuredConnection) } : {}),
                   credential: { key: slug, title: credential.title, kind },
                   nextAction: agentGuid
                     ? {
@@ -303,8 +313,8 @@ export function registerListAgentConnectors(server: McpServer, client: WiroClien
             structuredContent: {
               connectors: [summaryOf(connector, connections)],
               total: 1,
-              connector,
-              ...(connections ? { connections: connection ? [connection] : [] } : {}),
+              connector: structuredConnector(connector),
+              ...(connections ? { connections: connection ? [structuredConnection(connection)] : [] } : {}),
               ...(nextAction ? { nextAction } : {}),
             },
           };
@@ -330,7 +340,7 @@ export function registerListAgentConnectors(server: McpServer, client: WiroClien
             connectors: catalog.map(connector => summaryOf(connector, connections)),
             total: catalog.length,
             ...(connections
-              ? { connections: connections.map(item => withCatalogWay(item, catalog.find(connector => connector.slug === item.connector))) }
+              ? { connections: connections.map(item => structuredConnection(withCatalogWay(item, catalog.find(connector => connector.slug === item.connector)))) }
               : {}),
             ...(only
               ? {

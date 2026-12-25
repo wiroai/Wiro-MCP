@@ -4,7 +4,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { createMcpServer } from '../dist/server.js';
 import { PLAYBOOKS } from '../dist/playbooks.js';
-import { listCatalogTitles, toAgentConnection, toCatalogConnector } from '../dist/utils/agent-connectors.js';
+import { listCatalogTitles, structuredConnection, structuredConnector, toAgentConnection, toCatalogConnector } from '../dist/utils/agent-connectors.js';
 
 const AGENT = 'ua-connectors';
 const NOW = Math.floor(Date.now() / 1000);
@@ -1496,4 +1496,378 @@ test('get_my_agent lists the agent\'s connectors with their state and the accoun
     assert.equal(result.structuredContent.connectors, undefined);
     assert.match(text(result), /The connectors could not be read; list_agent_connectors with agent_guid lists them\./);
   });
+});
+
+// ---------------------------------------------------------------------------
+// Regions: a service that keeps each account in one region, with a server for each
+// ---------------------------------------------------------------------------
+
+const AMPLITUDE = {
+  slug: 'amplitude',
+  title: 'Amplitude',
+  description: 'Charts, experiments and user activity in Amplitude.',
+  category: 'analytics',
+  authtype: 'oauth',
+  transport: 'streamable-http',
+  credentialfields: [],
+  accountpickers: [],
+  scopes: ['all:read'],
+  modes: [],
+  tools: [{ name: 'query_chart', title: 'Query a chart', description: 'Read a saved chart.', readonly: true, destructive: false }],
+  docs: null,
+  regions: [
+    { key: 'us', label: 'US', host: 'mcp.amplitude.com', default: true },
+    { key: 'eu', label: 'EU', host: 'mcp.eu.amplitude.com', default: false },
+  ],
+};
+
+const INTERCOM = {
+  slug: 'intercom',
+  title: 'Intercom',
+  description: 'Conversations, contacts and help articles in Intercom.',
+  category: 'support',
+  authtype: 'headers',
+  transport: 'streamable-http',
+  credentialfields: [{ name: 'token', label: 'Access Token', description: 'From **Authentication** in the Developer Hub.', required: true, secret: true, format: 'password' }],
+  accountpickers: [],
+  scopes: [],
+  modes: [],
+  tools: [],
+  docs: null,
+  regions: [
+    { key: 'us', label: 'US', host: 'mcp.intercom.com', default: true },
+    { key: 'eu', label: 'EU', host: 'mcp.eu.intercom.com', default: false },
+  ],
+};
+
+// A row with account choices and regions, and one more region than two.
+const REGIONAL_ADS = {
+  ...TIKTOK_ADS,
+  slug: 'regional-ads',
+  title: 'Regional Ads',
+  regions: [
+    { key: 'us', label: 'US', host: 'mcp.ads.example', default: true },
+    { key: 'eu', label: 'EU', host: 'mcp.eu.ads.example', default: false },
+    { key: 'in', label: 'India', host: 'mcp.in.ads.example', default: false },
+  ],
+};
+
+const REGION_ROWS = [AMPLITUDE, INTERCOM, REGIONAL_ADS];
+const AMPLITUDE_QUESTION = 'Amplitude keeps each account in one region: `us` (US, mcp.amplitude.com) or `eu` (EU, mcp.eu.amplitude.com). Ask the user which one their account is in, and send it in region.';
+const INTERCOM_QUESTION = 'Intercom keeps each account in one region: `us` (US, mcp.intercom.com) or `eu` (EU, mcp.eu.intercom.com). Ask the user which one their account is in, and send it in region.';
+
+/** Routes with the regional rows in the catalog and `held` on the agent. */
+function regionRoutes(held = [], extra = {}) {
+  return routes({
+    '/AgentConnector/List': { result: true, errors: [], agentconnectors: structuredClone([...CATALOG, ...REGION_ROWS]) },
+    '/AgentConnector/Detail': detailWith(...REGION_ROWS),
+    '/UserAgent/ConnectorList': { result: true, errors: [], useragentconnectors: held },
+    ...extra,
+  });
+}
+
+/** Every key anywhere in a value. */
+function keysIn(value, found = new Set()) {
+  if (Array.isArray(value)) value.forEach(item => keysIn(item, found));
+  else if (value && typeof value === 'object') {
+    for (const [key, item] of Object.entries(value)) {
+      found.add(key);
+      keysIn(item, found);
+    }
+  }
+  return found;
+}
+
+/** The regions show in the text only: nothing in the structured result carries them but a call to repeat. */
+function assertRegionInTextOnly(result) {
+  const { nextAction, ...rest } = result.structuredContent;
+  const keys = keysIn(rest);
+  assert.equal(keys.has('region') || keys.has('regions'), false, JSON.stringify(rest));
+}
+
+test('a connector\'s regions and the region of a connection are read, and a connector without regions has neither', () => {
+  assert.deepEqual(toCatalogConnector(AMPLITUDE).regions, [
+    { key: 'us', label: 'US', host: 'mcp.amplitude.com' },
+    { key: 'eu', label: 'EU', host: 'mcp.eu.amplitude.com' },
+  ]);
+  assert.equal(toAgentConnection(connection(AMPLITUDE, { region: 'eu' })).region, 'eu');
+  for (const row of [SERPER, { ...SERPER, regions: [] }, { ...SERPER, regions: null }, { ...SERPER, regions: 'eu' }]) {
+    assert.equal('regions' in toCatalogConnector(row), false);
+  }
+  assert.equal('region' in toAgentConnection(connection(SERPER)), false);
+  assert.equal('region' in toAgentConnection(connection(SERPER, { region: null })), false);
+  // An entry without a key cannot be chosen; one without a label or an address still can.
+  assert.deepEqual(toCatalogConnector({ ...AMPLITUDE, regions: [{ label: 'US' }, null, { key: 'eu' }] }).regions, [{ key: 'eu', label: 'eu' }]);
+
+  assert.equal('regions' in structuredConnector(toCatalogConnector(AMPLITUDE)), false);
+  assert.equal('region' in structuredConnection(toAgentConnection(connection(AMPLITUDE, { region: 'eu' }))), false);
+  assert.deepEqual(structuredConnector(toCatalogConnector(SERPER)), toCatalogConnector(SERPER));
+  assert.deepEqual(structuredConnection(toAgentConnection(connection(SERPER))), toAgentConnection(connection(SERPER)));
+});
+
+test('list_agent_connectors names a connector\'s regions and the one a connection is in, and says to ask for it first', async () => {
+  const fake = fakeClient(regionRoutes([connection(AMPLITUDE, { region: 'eu' })]));
+  await withClient(fake, async client => {
+    const list = await call(client, 'list_agent_connectors', { agent_guid: AGENT });
+    assert.notEqual(list.isError, true, text(list));
+    assert.match(text(list), /- \*\*Amplitude\*\* \(`amplitude`, analytics, sign-in, regions: US, EU\) \[connected in region `eu`\]: Charts/);
+    assert.match(text(list), /- \*\*Intercom\*\* \(`intercom`, support, key, regions: US, EU\) \[not connected\]: /);
+    assert.match(text(list), /- \*\*Regional Ads\*\* \(`regional-ads`, marketing, sign-in, regions: US, EU, India, account choices: Advertisers\)/);
+    assert.match(text(list), /- \*\*Serper\*\* \(`serper`, data, key\) \[not connected\]: /);
+    assertRegionInTextOnly(list);
+
+    // Connected: its region is known, so nothing asks for it.
+    const held = await call(client, 'list_agent_connectors', { name: 'amplitude', agent_guid: AGENT });
+    assert.ok(text(held).includes(`**Region:** ${AMPLITUDE_QUESTION}`), text(held));
+    assert.match(text(held), /\*\*On this agent:\*\* connected in region `eu` since /);
+    assert.doesNotMatch(held.structuredContent.nextAction?.reason ?? '', /region/);
+    assertRegionInTextOnly(held);
+
+    // Not connected: the next step asks for the region, with the values where it takes any.
+    const token = await call(client, 'list_agent_connectors', { name: 'intercom', agent_guid: AGENT });
+    assert.ok(text(token).includes(`**Region:** ${INTERCOM_QUESTION}`), text(token));
+    assert.deepEqual(token.structuredContent.nextAction, {
+      tool: 'connect_agent_connector',
+      arguments: { action: 'connect', agent_guid: AGENT, connector: 'intercom' },
+      reason: 'Ask the user which region their account is in ("us" or "eu") and send it in region. Ask the user for Access Token, then call it with them in values. Never ask for them in a message to an agent.',
+    });
+    const signIn = await call(client, 'list_agent_connectors', { name: 'regional-ads', agent_guid: AGENT });
+    assert.equal(signIn.structuredContent.nextAction.reason, 'Ask the user which region their account is in ("us" or "eu" or "in") and send it in region. This returns the sign-in link for the user to open in their own browser.');
+
+    const none = await call(client, 'list_agent_connectors', { name: 'serper', agent_guid: AGENT });
+    assert.doesNotMatch(text(none), /region/i);
+  });
+});
+
+test('connect_agent_connector asks which region a new sign-in is for, sends nothing before, and then signs in there', async () => {
+  let reads = 0;
+  const fake = fakeClient(regionRoutes([], {
+    '/UserAgent/ConnectorConnect': { result: true, errors: [], status: 'pending', authorizeUrl: 'https://mcp.eu.amplitude.com/authorize?state=abc' },
+    '/UserAgent/ConnectorList': () => {
+      reads += 1;
+      const rows = reads <= 3 ? [] : reads === 4 ? [connection(AMPLITUDE, { status: 'pending', connectedat: null, region: 'eu' })] : [connection(AMPLITUDE, { connectedat: NOW, region: 'eu' })];
+      return { result: true, errors: [], useragentconnectors: rows };
+    },
+  }));
+  await withClient(fake, async client => {
+    const asked = await call(client, 'connect_agent_connector', { agent_guid: AGENT, connector: 'amplitude' });
+    assert.notEqual(asked.isError, true, text(asked));
+    assert.equal(asked.structuredContent.state, 'setup_needed');
+    assert.equal(asked.structuredContent.message, `${AMPLITUDE_QUESTION} Nothing was sent.`);
+    assert.deepEqual([asked.structuredContent.fields, asked.structuredContent.missing], [[], []]);
+    assert.deepEqual(asked.structuredContent.nextAction, {
+      tool: 'connect_agent_connector',
+      arguments: { action: 'connect', agent_guid: AGENT, connector: 'amplitude' },
+      reason: 'Call it again with region ("us" or "eu") once the user says which.',
+    });
+    const back = await call(client, 'connect_agent_connector', { agent_guid: AGENT, connector: 'amplitude', redirect_url: 'https://app.example/done' });
+    assert.deepEqual(back.structuredContent.nextAction.arguments, { action: 'connect', agent_guid: AGENT, connector: 'amplitude', redirect_url: 'https://app.example/done' });
+    assert.equal(fake.paths().includes('/UserAgent/ConnectorConnect'), false);
+
+    // As a person writes it: the key is read without its case.
+    const started = await call(client, 'connect_agent_connector', { agent_guid: AGENT, connector: 'amplitude', region: ' EU ' });
+    assert.notEqual(started.isError, true, text(started));
+    assert.deepEqual(fake.called('/UserAgent/ConnectorConnect')[0].body, { useragentguid: AGENT, slug: 'amplitude', region: 'eu' });
+    assert.equal(started.structuredContent.state, 'authorize_in_browser');
+    assert.match(started.structuredContent.message, /Never open it for them\. It is for an account in region `eu`\. Its consent page names /);
+
+    const waiting = await call(client, 'connect_agent_connector', { action: 'status', agent_guid: AGENT, connector: 'amplitude' });
+    assert.equal(waiting.structuredContent.state, 'waiting_for_user');
+    assert.match(waiting.structuredContent.message, / If the user saw an error page, connect again\. Send region with it, the one the user's account is in: `us` \(US, mcp\.amplitude\.com\) or `eu` \(EU, mcp\.eu\.amplitude\.com\)\.$/);
+    assertRegionInTextOnly(waiting);
+
+    const done = await call(client, 'connect_agent_connector', { action: 'status', agent_guid: AGENT, connector: 'amplitude', since_connected_at: '' });
+    assert.equal(done.structuredContent.state, 'connected');
+    assert.match(done.structuredContent.message, /^Amplitude is connected in region `eu` \(since .+\)\. /);
+    assertRegionInTextOnly(done);
+  });
+});
+
+test('connect_agent_connector asks for a key and its region together, and connects with both', async () => {
+  const TOKEN = 'intercom-access-token-0123456789';
+  const fake = fakeClient(regionRoutes([], {
+    '/UserAgent/ConnectorConnect': body => ({ result: true, errors: [], status: 'connected', applied: 1, restart: 'live', useragentconnectors: [connection(INTERCOM, { savedvariables: ['token'], region: body.region })] }),
+  }));
+  await withClient(fake, async client => {
+    const both = await call(client, 'connect_agent_connector', { agent_guid: AGENT, connector: 'intercom' });
+    assert.equal(both.structuredContent.state, 'setup_needed');
+    assert.equal(both.structuredContent.message, `${INTERCOM_QUESTION} Intercom needs Access Token first. Ask the user for them, then call connect_agent_connector again with them in values. Never put them in a message to an agent. Nothing was sent.`);
+    assert.deepEqual(both.structuredContent.missing, ['token']);
+    assert.equal(both.structuredContent.nextAction.reason, 'Call it again with region ("us" or "eu") and values for token once the user gives them.');
+    assert.match(text(both), /- \*\*Access Token\*\* \(`token`, secret\)/);
+
+    // A key alone connects at once, in the first region too, and would only fail later: so the region is asked for.
+    const region = await call(client, 'connect_agent_connector', { agent_guid: AGENT, connector: 'intercom', values: { token: TOKEN } });
+    assert.equal(region.structuredContent.state, 'setup_needed');
+    assert.equal(region.structuredContent.message, `${INTERCOM_QUESTION} Nothing was sent, so send the same values again with it.`);
+    assert.deepEqual(region.structuredContent.missing, []);
+    assert.equal(region.structuredContent.nextAction.reason, 'Call it again with region ("us" or "eu") and the same values once the user says which.');
+    assert.equal(JSON.stringify(region).includes(TOKEN), false);
+
+    // The region alone still lacks the key, and the call to repeat keeps the region.
+    const key = await call(client, 'connect_agent_connector', { agent_guid: AGENT, connector: 'intercom', region: 'eu' });
+    assert.match(key.structuredContent.message, /^Intercom needs Access Token first\./);
+    assert.deepEqual(key.structuredContent.nextAction.arguments, { action: 'connect', agent_guid: AGENT, connector: 'intercom', region: 'eu' });
+    assert.equal(fake.paths().includes('/UserAgent/ConnectorConnect'), false);
+
+    const connected = await call(client, 'connect_agent_connector', { agent_guid: AGENT, connector: 'intercom', region: 'eu', values: { token: TOKEN } });
+    assert.notEqual(connected.isError, true, text(connected));
+    assert.deepEqual(fake.called('/UserAgent/ConnectorConnect')[0].body, { useragentguid: AGENT, slug: 'intercom', values: { token: TOKEN }, region: 'eu' });
+    assert.match(connected.structuredContent.message, /^Intercom is connected in region `eu`\. /);
+    assert.equal(JSON.stringify(connected).includes(TOKEN), false);
+    assertRegionInTextOnly(connected);
+  });
+});
+
+test('connect_agent_connector refuses a region the connector does not have, before anything is sent', async () => {
+  const fake = fakeClient(regionRoutes());
+  await withClient(fake, async client => {
+    const unknown = await call(client, 'connect_agent_connector', { agent_guid: AGENT, connector: 'amplitude', region: 'in' });
+    assert.equal(unknown.isError, true);
+    assert.equal(text(unknown), '## Error\n\nAmplitude has no region "in". Its regions: `us` (US, mcp.amplitude.com) or `eu` (EU, mcp.eu.amplitude.com). Nothing was sent.');
+
+    // The name the user sees works as its key does, and the call to repeat carries the key.
+    const named = await call(client, 'connect_agent_connector', { agent_guid: AGENT, connector: 'intercom', region: 'EU' });
+    assert.equal(named.structuredContent.nextAction.arguments.region, 'eu');
+
+    const without = await call(client, 'connect_agent_connector', { agent_guid: AGENT, connector: 'serper', region: 'eu', values: { apikey: KEY } });
+    assert.equal(text(without), '## Error\n\nSerper has no regions. Leave region out. Nothing was sent.');
+
+    // region is no value of the Connect card.
+    const value = await call(client, 'connect_agent_connector', { agent_guid: AGENT, connector: 'intercom', values: { region: 'eu' } });
+    assert.equal(text(value), '## Error\n\nUnknown value "region". Intercom takes "token", and region for the region the account is in. Nothing was sent.');
+    assert.equal(fake.paths().includes('/UserAgent/ConnectorConnect'), false);
+  });
+});
+
+test('a connection keeps its region without region, and another region starts over', async () => {
+  const link = { result: true, errors: [], status: 'pending', authorizeUrl: 'https://vendor.example/authorize?state=again' };
+  const connect = async (held, args, answer = link) => {
+    const fake = fakeClient(regionRoutes([held], { '/UserAgent/ConnectorConnect': answer }));
+    let result;
+    await withClient(fake, async client => {
+      result = await call(client, 'connect_agent_connector', { agent_guid: AGENT, connector: held.slug, ...args });
+    });
+    assert.notEqual(result.isError, true, text(result));
+    return { result, message: result.structuredContent.message, sent: fake.called('/UserAgent/ConnectorConnect').map(item => item.body) };
+  };
+
+  // An expired sign-in in the EU signs in there again: nothing asks, and Wiro keeps the region it is not sent.
+  const again = await connect(connection(AMPLITUDE, { status: 'reauth', region: 'eu' }), {});
+  assert.deepEqual(again.sent, [{ useragentguid: AGENT, slug: 'amplitude' }]);
+  assert.match(again.message, / It is for an account in region `eu`\. /);
+
+  // A working one says both regions before it moves; the call to repeat carries the new one.
+  const asked = await connect(connection(AMPLITUDE, { region: 'us' }), { region: 'eu' });
+  assert.equal(asked.result.structuredContent.state, 'confirm_needed');
+  assert.match(asked.message, /^Amplitude is already connected in region `us` \(since .+\)\. Connecting again in region `eu` replaces that connection once the new sign-in is approved; until then the current one stays as it is\. Nothing has changed yet\. Ask the user to confirm\.$/);
+  assert.deepEqual(asked.result.structuredContent.nextAction.arguments, { action: 'connect', agent_guid: AGENT, connector: 'amplitude', region: 'eu', confirm: true });
+  assert.deepEqual(asked.sent, []);
+  assertRegionInTextOnly(asked.result);
+
+  // Naming the region it is in already moves nothing.
+  const same = await connect(connection(AMPLITUDE, { region: 'eu' }), { region: 'eu' });
+  assert.match(same.message, /^Amplitude is already connected in region `eu` \(since .+\)\. Connecting again replaces that connection once /);
+
+  // The key saved in the US stands for the required value there, not in the EU.
+  const saved = connection(INTERCOM, { savedvariables: ['token'], region: 'us' });
+  const stays = await connect(saved, { confirm: true }, { result: true, errors: [], status: 'connected', applied: 0, restart: 'none', useragentconnectors: [saved] });
+  assert.deepEqual(stays.sent, [{ useragentguid: AGENT, slug: 'intercom' }]);
+  const moves = await connect(saved, { region: 'eu', confirm: true });
+  assert.equal(moves.result.structuredContent.state, 'setup_needed');
+  assert.deepEqual([moves.result.structuredContent.missing, moves.sent], [['token'], []]);
+
+  // The accounts chosen in one region are not carried to another.
+  const chosen = connection(REGIONAL_ADS, { region: 'us', accounts: { advertisers: ['7001'] } });
+  const leaves = await connect(chosen, { region: 'India' });
+  assert.equal(leaves.result.structuredContent.nextAction.arguments.region, 'in');
+  assert.match(leaves.message, / until then the current one stays as it is\. The accounts chosen for it are not carried over\. Nothing has changed yet\./);
+  const moved = await connect(chosen, { region: 'in', confirm: true });
+  assert.deepEqual(moved.sent, [{ useragentguid: AGENT, slug: 'regional-ads', region: 'in' }]);
+  assert.match(moved.message, / Once it finishes, choose the Advertisers it may act on: /);
+  assert.doesNotMatch(moved.message, /chosen before stay/);
+  const kept = await connect(chosen, { confirm: true });
+  assert.match(kept.message, / The Advertisers chosen before stay through the new sign-in/);
+});
+
+test('a failed sign-in names the regions to choose from, and every state of a connection says its region', async () => {
+  const read = async (tool, held, args) => {
+    let result;
+    await withClient(fakeClient(regionRoutes([held])), async client => {
+      result = await call(client, tool, { agent_guid: AGENT, ...args });
+    });
+    assert.notEqual(result.isError, true, text(result));
+    assertRegionInTextOnly(result);
+    return result;
+  };
+  const failed = await read('connect_agent_connector', connection(AMPLITUDE, { status: 'error', lasterror: 'authorization_denied', region: 'us' }), { action: 'status', connector: 'amplitude' });
+  assert.equal(failed.structuredContent.state, 'failed');
+  assert.match(failed.structuredContent.message, / Connect again with action connect\. Send region with it, the one the user's account is in: `us` \(US, mcp\.amplitude\.com\) or `eu` /);
+  const plain = await read('connect_agent_connector', connection(TIKTOK_ADS, { status: 'error', lasterror: 'authorization_denied' }), { action: 'status', connector: 'tiktok-ads' });
+  assert.match(plain.structuredContent.message, / Connect again with action connect\.$/);
+
+  for (const [overrides, state] of [
+    [{}, 'connected in region `eu` since '],
+    [{ catalogstatus: 'retired' }, 'connected in region `eu`, but the catalog no longer offers it (retired) since '],
+    [{ status: 'pending', connectedat: null }, 'sign-in started in region `eu`, not finished\n'],
+    [{ status: 'reauth' }, 'needs a new sign-in in region `eu`\n'],
+    [{ status: 'error', lasterror: 'access_denied' }, 'the last sign-in failed in region `eu` (access_denied)\n'],
+  ]) {
+    const agent = await read('get_my_agent', connection(AMPLITUDE, { region: 'eu', ...overrides }), {});
+    assert.ok(text(agent).includes(`- Amplitude (\`amplitude\`): ${state}`), text(agent));
+  }
+
+  const preview = await read('disconnect_agent_connector', connection(AMPLITUDE, { region: 'eu' }), { connector: 'amplitude' });
+  assert.match(preview.structuredContent.message, /^Amplitude is connected in region `eu` \(since .+\)\. The Amplitude connection is removed/);
+});
+
+// mcp.wiro.ai is stateless, so a session that listed the tools before a deploy calls the new version with the old
+// listing. Its connector and connection objects were strict, and an MCP SDK client refuses a result with a key they
+// lack.
+test('a client that listed the tools before regions takes every connector result, and this listing takes keys added later', async () => {
+  const held = connection(REGIONAL_ADS, { region: 'eu', accounts: { advertisers: ['7001'] } });
+  const fake = fakeClient(regionRoutes([held], {
+    '/UserAgent/ConnectorConnect': { result: true, errors: [], status: 'pending', authorizeUrl: 'https://vendor.example/authorize?state=again' },
+    '/UserAgent/ConnectorSetAccounts': body => ({ result: true, errors: [], accounts: body.accounts, applied: 1, restart: 'live', useragentconnectors: [{ ...held, accounts: body.accounts }] }),
+    '/UserAgent/ConnectorDisconnect': { result: true, errors: [], removed: true, revoked: true, restart: 'live' },
+  }));
+  await withClient(fake, async client => {
+    const { tools } = await client.listTools();
+    const objects = listing => {
+      const schema = name => listing.find(tool => tool.name === name).outputSchema.properties;
+      return {
+        connector: schema('list_agent_connectors').connector,
+        listed: schema('list_agent_connectors').connections.items,
+        connected: schema('connect_agent_connector').connection,
+        saved: schema('set_agent_connector_accounts').connection,
+        disconnected: schema('disconnect_agent_connector').connection,
+        agent: schema('get_my_agent').connectors.items,
+      };
+    };
+    for (const [name, object] of Object.entries(objects(tools))) assert.notEqual(object.additionalProperties, false, `${name} takes added keys`);
+
+    const earlier = structuredClone(tools);
+    for (const object of Object.values(objects(earlier))) object.additionalProperties = false;
+    client.cacheToolMetadata(earlier);
+    for (const [name, args] of [
+      ['list_agent_connectors', {}],
+      ['list_agent_connectors', { name: 'regional-ads' }],
+      ['connect_agent_connector', { connector: 'regional-ads', region: 'in' }],
+      ['connect_agent_connector', { connector: 'regional-ads', region: 'in', confirm: true }],
+      ['connect_agent_connector', { connector: 'regional-ads', action: 'status' }],
+      ['set_agent_connector_accounts', { connector: 'regional-ads', accounts: { advertisers: ['7002'] } }],
+      ['get_my_agent', {}],
+      ['disconnect_agent_connector', { connector: 'regional-ads' }],
+      ['disconnect_agent_connector', { connector: 'regional-ads', confirm: true }],
+    ]) {
+      const result = await call(client, name, { agent_guid: AGENT, ...args });
+      assert.notEqual(result.isError, true, `${name}: ${text(result)}`);
+      assertRegionInTextOnly(result);
+    }
+  });
+});
+
+test('the agents playbook says to ask for the region before the first connect, and that a connection keeps it', () => {
+  assert.match(PLAYBOOKS.agents, /Ask the user which one their account is in before the first connect .*pass it in `region`/);
+  assert.match(PLAYBOOKS.agents, /A connection keeps its region when it is connected again without `region`\. Another region starts over/);
 });
