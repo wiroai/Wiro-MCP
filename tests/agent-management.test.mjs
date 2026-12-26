@@ -1810,6 +1810,52 @@ test('deploy_agent carries chat_setup through the quote into Deploy', async () =
   });
 });
 
+test('deploy_agent carries the user\'s time zone through the quote into Deploy', async () => {
+  const fake = fakeClient(customBuild([], { timezone: 'Europe/Istanbul' }));
+  await withClient(fake, async client => {
+    const quote = await call(client, 'deploy_agent', {
+      ...DEPLOY,
+      timezone: 'Europe/Istanbul',
+      custom_skills: [{ key: 'weekly-report', value: 'Write the report.', interval: '0 9 * * 1' }],
+    });
+    assert.notEqual(quote.isError, true, textOf(quote));
+    assert.match(textOf(quote), /- Time zone: Europe\/Istanbul\. Its scheduled tasks run on it\.\n/);
+    assert.match(textOf(quote), /Scheduled tasks run in Europe\/Istanbul time, and every run uses/);
+    assert.equal(quote.structuredContent.nextAction.arguments.timezone, 'Europe/Istanbul');
+    // A client that listed an earlier version refuses a quote with a key it does not know.
+    assert.equal('timezone' in quote.structuredContent.quote, false);
+
+    const result = await call(client, 'deploy_agent', quote.structuredContent.nextAction.arguments);
+    assert.notEqual(result.isError, true, textOf(result));
+    assert.equal(fake.called('/UserAgent/Deploy')[0].body.timezone, 'Europe/Istanbul');
+    assert.match(textOf(result), /- Time zone: Europe\/Istanbul\. Its scheduled tasks run on it, and update_agent \(timezone\) changes it\./);
+  });
+
+  // Without one Wiro applies its own default, and the quote says so before anything is paid.
+  const plain = fakeClient(customBuild([]));
+  await withClient(plain, async client => {
+    const quote = await call(client, 'deploy_agent', DEPLOY);
+    assert.match(textOf(quote), /- Time zone: UTC, since no timezone was given\. Its scheduled tasks run on it\. When you know the user's own, call again with timezone first\./);
+    const result = await call(client, 'deploy_agent', { ...DEPLOY, confirm_charge_usd: 4, confirm: true });
+    assert.equal('timezone' in plain.called('/UserAgent/Deploy')[0].body, false);
+    assert.match(textOf(result), /- Time zone: UTC\. /);
+  });
+});
+
+test('deploy_agent refuses a name that is not a time zone before it reads anything', async () => {
+  for (const timezone of ['Mars/Olympus', '+03:00', '+0300', 'Istanbul']) {
+    const fake = fakeClient(customBuild([]));
+    await withClient(fake, async client => {
+      const result = await call(client, 'deploy_agent', { ...DEPLOY, timezone });
+      assert.equal(result.isError, true, timezone);
+      assert.ok(textOf(result).includes('Nothing was quoted or deployed: timezone') && textOf(result).includes(timezone), textOf(result));
+      assert.match(textOf(result), /Use an IANA name such as "Europe\/Istanbul", or leave it out for UTC\./);
+      assert.equal(fake.called('/UserAgent/PricingPreview').length, 0, timezone);
+      assert.equal(fake.called('/UserAgent/Deploy').length, 0, timezone);
+    });
+  }
+});
+
 test('update_agent and deploy_agent say what each chat_setup value allows', async () => {
   for (const name of ['update_agent', 'deploy_agent']) {
     let schema;
