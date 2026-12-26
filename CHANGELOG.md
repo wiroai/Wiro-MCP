@@ -3,7 +3,7 @@
 Notable changes to `@wiro-ai/wiro-mcp`. Releases before 2.0.0 are described on the
 [GitHub Releases](https://github.com/wiroai/Wiro-MCP/releases) page.
 
-## Unreleased
+## 2.12.0 (2026-12-25)
 
 ### Added
 
