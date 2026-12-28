@@ -33,15 +33,13 @@ import { strictInput } from './schemas.js';
 /** The one level a rule can ask for. */
 const LEVEL = 'ai';
 
-const DRAWN_WARNING = 'A model that makes pictures, video or sound may draw or say a placeholder, such as [PERSON_1], in place '
-  + 'of a name.';
 const HIDES_NOTE = 'Names, email addresses, phone numbers, ID and card numbers and addresses reach the model as placeholders '
-  + 'such as [PERSON_1]. Wiro keeps the values, so a text answer comes back with them.';
-const APPLIES_NOTE = 'It counts for runs that start from now on. A run that asks for "off" or for nothing runs at level ai; one '
-  + 'that asks for "client" or "live" keeps that level.';
-const COVERS_NOTE = 'It covers text models, and other models with a field for longer text, such as an image model\'s prompt; a '
-  + 'model without one runs as before. Files are not checked. It does not cover deployed agents, Studio, the Workflow Agent or '
-  + 'workflows; a deployed agent has a PII Protection setting of its own.';
+  + 'such as [PERSON_1]. Wiro keeps the values, so the answer comes back with them.';
+const APPLIES_NOTE = 'It counts for text model runs that start from now on. A run that asks for "off" or for nothing runs at '
+  + 'level ai; one that asks for "client" or "live" keeps that level.';
+const COVERS_NOTE = 'It covers text models (LLMs) only: any other model, such as one that makes pictures, video or sound, gets its '
+  + 'prompt as it was written. It does not cover deployed agents, Studio, the Workflow Agent or workflows; a deployed agent has '
+  + 'a PII Protection setting of its own. Files are not checked.';
 const NO_RULE = 'a run hides personal data only when its own request asks for it';
 
 interface Args extends RuleArgs {
@@ -66,7 +64,7 @@ async function setRule(client: WiroClient, args: Args, list: RulesOf<PiiRule>, s
   const after: PiiRule = { scope: target.scope, target: target.target, ...(target.targetName ? { targetName: target.targetName } : {}), level: LEVEL };
   const warnings = accountRule(target, list)
     ? [`The rule for ${wholeWallet(list.workspace.kind)} already covers these runs, so this rule changes nothing while that one is there.`]
-    : [DRAWN_WARNING];
+    : [];
   const notes = [
     HIDES_NOTE,
     APPLIES_NOTE,
@@ -98,15 +96,15 @@ export function registerManagePiiProtection(server: McpServer, client: WiroClien
     'manage_pii_protection',
     {
       title: 'Change a Wiro PII Protection rule',
-      description: 'Change one PII Protection rule of the connected project\'s workspace. A rule makes every run it covers '
-        + 'hide personal data (names, email addresses, phone numbers, ID and card numbers, addresses) in its text from the AI '
+      description: 'Change one PII Protection rule of the connected project\'s workspace. A rule makes every text model run '
+        + 'it covers hide personal data (names, email addresses, phone numbers, ID and card numbers, addresses) from the AI '
         + 'model, whatever the run itself asks for: the runs of the whole wallet (account), of one team member, of one API '
-        + 'key (project) or of one way in (surface), on text models and models whose form has a textarea. set makes a '
-        + 'target\'s rule, remove deletes it. Runs of agents, Studio, the Workflow Agent and workflows are not covered; for '
-        + 'one run use run_model\'s `pii_protection` instead. Only the account owner, a team admin or the organization\'s '
-        + 'owner can change rules; for anyone else this changes nothing. Without `confirm: true` it returns a change '
-        + 'summary. Show it, wait for a clear yes, then repeat the call exactly as its nextAction shows. If the rule changed '
-        + 'in between, or the call asks for anything else, nothing is saved and a new summary comes back.',
+        + 'key (project) or of one way in (surface). set makes a target\'s rule, remove deletes it. Runs of other models, '
+        + 'such as image models, and those of agents, Studio, the Workflow Agent and workflows are not covered; for one run '
+        + 'use run_model\'s `pii_protection` instead. Only the account owner, a team admin or the organization\'s owner can '
+        + 'change rules; for anyone else this changes nothing. Without `confirm: true` it returns a change summary. Show '
+        + 'it, wait for a clear yes, then repeat the call exactly as its nextAction shows. If the rule changed in between, '
+        + 'or the call asks for anything else, nothing is saved and a new summary comes back.',
       inputSchema: strictInput({
         action: z.enum(['set', 'remove'])
           .describe('set makes the target\'s rule, remove deletes it.'),

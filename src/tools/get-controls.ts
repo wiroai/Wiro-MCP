@@ -341,7 +341,7 @@ export function registerGetControls(server: McpServer, client: WiroClient): void
         + '(surface) or one agent. Each limit comes with what it used this period, what is held by work still running, '
         + 'what is left and when it resets (UTC). Model Access rules allow or block models, by category or one by one, '
         + 'and each comes in plain words. Data Retention rules say how long the content of runs is kept after they end, '
-        + 'and PII Protection rules make runs hide personal data in their text from the model. '
+        + 'and PII Protection rules make text model runs hide personal data from the model. '
         + 'Each limit and rule says who changed it last, and when, where Wiro gives it. '
         + 'The answer also says whether this connection can change them (the account '
         + 'owner, a team admin or the organization\'s owner can; other team members only read) and which surface, '
@@ -378,7 +378,7 @@ export function registerGetControls(server: McpServer, client: WiroClient): void
         dataRetentionRules: z.array(retentionRuleViewSchema).optional()
           .describe('How long the content of runs is kept after they end. Every rule that applies to a run counts, and the shortest time wins.'),
         piiProtectionRules: z.array(piiRuleViewSchema).optional()
-          .describe('Whose runs always hide personal data in their text from the model.'),
+          .describe('Whose text model runs always hide personal data from the model.'),
         categories: z.array(z.object({ category: z.enum(CATEGORY_KEYS), label: z.string() }))
           .describe('The model categories a rule can name.'),
         surfaces: z.array(z.object({ surface: z.enum(SURFACES), label: z.string(), description: z.string() }))

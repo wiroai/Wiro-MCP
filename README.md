@@ -19,7 +19,7 @@ Official MCP server for Wiro AI: run image, video, audio and LLM models, build a
 - **Models**: search the Wiro AI model catalog, read a model's parameters and price, run it and wait for the result, upload input files and browse past tasks.
 - **Workflows**: build multi-step workflows that chain models, run them, resume failed runs, browse the public gallery, and design workflows together with the Workflow Agent.
 - **Agents**: talk to Studio, the creative agent that runs models for you, and deploy, configure, run and message your own agents built from templates or from scratch, with the outside services they work with connected as connectors.
-- **Controls**: see and change your workspace's own rules, always after a change summary you confirm: Spend Limits (what it spends), Model Access (which models it runs), Data Retention (how long it keeps what a run was given and made) and PII Protection (whose runs hide personal data from the model).
+- **Controls**: see and change your workspace's own rules, always after a change summary you confirm: Spend Limits (what it spends), Model Access (which models it runs), Data Retention (how long it keeps what a run was given and made) and PII Protection (whose text model runs hide personal data from the model).
 
 Playbooks explain each job step by step, so the assistant knows the order of calls, what costs money and what needs your approval. The hosted server at `https://mcp.wiro.ai/v1` serves the same tools with nothing to install.
 
@@ -290,7 +290,7 @@ follows the agent's own starting level; a level below the lowest one the agent
 allows is raised to it. Send it on every turn of a chat: a protected turn that ended
 with tool calls is continued at the same level, as its `nextAction` shows, so the
 tool outputs are hidden from the model too. A PII Protection rule of the workspace
-raises a run that sends `"off"` or nothing to `"ai"` (see [Controls](#controls)).
+raises a text model run that sends `"off"` or nothing to `"ai"` (see [Controls](#controls)).
 
 ### Workflows
 
@@ -429,12 +429,12 @@ made, and what you published. Every rule that applies to a run counts, and the s
 wins. Agents, Studio and the Workflow Agent keep the content of their runs at least 3 days,
 so that they can finish their work. A model's provider keeps its own copy by its own rules.
 
-A PII Protection rule makes every run it covers hide personal data in its text from the model,
+A PII Protection rule makes every text model run it covers hide personal data from the model,
 as `pii_protection` `"ai"` does, whatever the run itself asks for: the runs of the whole
-wallet, one team member, one API key or one way in. A model that makes pictures, video or
-sound may then draw or say a placeholder, such as `[PERSON_1]`, in place of a name. A rule does
-not cover agents, Studio, the Workflow Agent or workflows; a deployed agent has a PII
-Protection setting of its own.
+wallet, one team member, one API key or one way in. Any other model, such as one that makes
+pictures, video or sound, gets its prompt as it was written. A rule does not cover agents,
+Studio, the Workflow Agent or workflows; a deployed agent has a PII Protection setting of its
+own.
 
 | Tool | Description |
 |------|-------------|

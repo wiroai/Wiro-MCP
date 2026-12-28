@@ -26,8 +26,8 @@ const LEVELS = '"off" sends it as typed. "ai" hides personal data (names, email 
 export const RUN_PII_DESCRIPTION = `PII Protection, for text models and models whose form has a textarea: ${LEVELS} Files are not checked. Send `
   + 'it on every turn: a turn that ended with tool calls is continued with the same level, as its nextAction shows. '
   + 'Leave it out for a plain run; any other model refuses a level above "off". A model that makes pictures, video or '
-  + 'sound may draw or say a placeholder. A PII Protection rule of the workspace can raise a run that sends "off" or '
-  + 'nothing to "ai"; get_controls lists those rules.';
+  + 'sound may draw or say a placeholder. A PII Protection rule of the workspace can raise a text model run that sends '
+  + '"off" or nothing to "ai"; get_controls lists those rules.';
 
 export const AGENT_PII_DESCRIPTION = `PII Protection for this message: ${LEVELS} Leave it out for the agent's own `
   + 'starting level ("off" for Studio and the Workflow Agent). A level below the lowest one the agent allows is '

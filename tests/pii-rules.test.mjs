@@ -18,7 +18,7 @@ const ADMIN = { type: 'team', teamguid: TEAM, canmanage: true };
 const MEMBER = { type: 'team', teamguid: TEAM, canmanage: false };
 const CALLER = { surface: 'mcp', projectid: '48211' };
 const PAGE = `https://wiro.ai/panel/controls/pii-protection?workspace=${TEAM}`;
-const WORDS = 'every run it covers hides personal data in its text from the model, at level ai or higher';
+const WORDS = 'every text model run hides personal data from the model, at level ai or higher';
 
 const row = fields => ({
   guid: 'p-1', scope: 'account', target: '', level: 'ai', createdat: 100, updatedat: 100, updatedby: null, targetlabel: null, ...fields,
@@ -122,10 +122,9 @@ test('a set shows what the rule does and what it leaves alone, and the confirm s
     '**Rule for:** the whole team',
     '**Before:** no rule, so a run hides personal data only when its own request asks for it',
     `**After:** ${WORDS}`,
-    '- Warning: A model that makes pictures, video or sound may draw or say a placeholder, such as [PERSON_1], in place of a name.',
-    '- Names, email addresses, phone numbers, ID and card numbers and addresses reach the model as placeholders such as [PERSON_1]. Wiro keeps the values, so a text answer comes back with them.',
-    '- It counts for runs that start from now on. A run that asks for "off" or for nothing runs at level ai; one that asks for "client" or "live" keeps that level.',
-    '- It covers text models, and other models with a field for longer text, such as an image model\'s prompt; a model without one runs as before. Files are not checked. It does not cover deployed agents, Studio, the Workflow Agent or workflows; a deployed agent has a PII Protection setting of its own.',
+    '- Names, email addresses, phone numbers, ID and card numbers and addresses reach the model as placeholders such as [PERSON_1]. Wiro keeps the values, so the answer comes back with them.',
+    '- It counts for text model runs that start from now on. A run that asks for "off" or for nothing runs at level ai; one that asks for "client" or "live" keeps that level.',
+    '- It covers text models (LLMs) only: any other model, such as one that makes pictures, video or sound, gets its prompt as it was written. It does not cover deployed agents, Studio, the Workflow Agent or workflows; a deployed agent has a PII Protection setting of its own. Files are not checked.',
     '- It covers runs through this connection too.',
     'Nothing has changed yet. Show this to the user and wait for a clear yes.',
   ]) assert.ok(summary.lines.includes(line), `missing line: ${line}\n\n${summary.text}`);
@@ -227,16 +226,15 @@ test('manage_pii_protection takes no agent, no level and no way in that a rule c
 
     const { tools } = await client.listTools();
     const tool = tools.find(candidate => candidate.name === 'manage_pii_protection');
-    assert.match(tool.description, /on text models and models whose form has a textarea\./);
-    assert.match(tool.description, /Runs of agents, Studio, the Workflow Agent and workflows are not covered; for one run use run_model's `pii_protection` instead\./);
+    assert.match(tool.description, /A rule makes every text model run it covers hide personal data /);
+    assert.match(tool.description, /Runs of other models, such as image models, and those of agents, Studio, the Workflow Agent and workflows are not covered; for one run use run_model's `pii_protection` instead\./);
     assert.deepEqual(tool.inputSchema.properties.surface.enum, ['web', 'api', 'mcp', 'llm-gateway', 'extension', 'apps']);
     assert.match(tools.find(candidate => candidate.name === 'run_model').inputSchema.properties.pii_protection.description,
-      /A PII Protection rule of the workspace can raise a run that sends "off" or nothing to "ai"; get_controls lists those rules\./);
+      /A PII Protection rule of the workspace can raise a text model run that sends "off" or nothing to "ai"; get_controls lists those rules\./);
   });
-  // A rule covers the prompt of an image model as well, where a placeholder can show in the picture.
-  for (const topic of ['models', 'controls']) {
-    assert.match(PLAYBOOKS[topic], /PII Protection rule/, topic);
-    assert.match(PLAYBOOKS[topic], /models whose form has a textarea, such as an image model's prompt[.;]/, topic);
-    assert.match(PLAYBOOKS[topic], /A model that makes pictures, video or sound may draw or say a placeholder in place of a name/, topic);
-  }
+  // A rule leaves an image model's prompt as it was written (it would draw the placeholder); one run can still ask for it.
+  assert.match(PLAYBOOKS.controls, /It covers text models \(LLMs\) only\. Any other model gets its prompt as it was written/);
+  assert.match(PLAYBOOKS.models, /It works with LLMs and with models whose form has a textarea, such as an image model's prompt;/);
+  assert.match(PLAYBOOKS.models, /A model that makes pictures, video or sound may draw or say a placeholder in place of a name\./);
+  assert.match(PLAYBOOKS.models, /A PII Protection rule of the workspace can raise an LLM run that sends/);
 });
