@@ -13,9 +13,9 @@ Notable changes to `@wiro-ai/wiro-mcp`. Releases before 2.0.0 are described on t
     and what stays, and `confirm: true` saves exactly that.
   - `earlier` also deletes the content of runs that finished before the change. It is off unless the user asks for it, and
     the summary says that this content cannot be brought back.
-  - The summary warns when results are there for only a short time, when the whole wallet's rule already deletes the same
-    content sooner, when narrower rules keep it longer, and which records the rule deletes by their own age every night,
-    with how many go the first night.
+  - The summary warns when results are there for only a short time, when a wider rule already deletes the same content
+    sooner, when narrower rules keep it longer, and which records the rule deletes by their own age every night, with how
+    many go the first night.
 - PII Protection rules. `manage_pii_protection` makes every text model run of the whole wallet, one team member, one API
   key or one way in hide personal data from the model, whatever the run itself asks for, and removes such a rule.
 - `get_controls` lists the rules of both kinds, in `dataRetentionRules` and `piiProtectionRules`. When they cannot be

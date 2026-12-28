@@ -62,6 +62,12 @@ export function onlyAgentRuns(rule: RuleTarget): boolean {
   return rule.scope === 'agent' || (rule.scope === 'surface' && AGENT_SURFACES.includes(rule.target));
 }
 
+/** Whether a rule covers everything a narrower one does: the whole wallet's rule, and for one agent the rule for all agents. */
+export function coversAll(wider: RuleTarget, narrower: RuleTarget): boolean {
+  if (wider.scope === 'account') return narrower.scope !== 'account';
+  return wider.scope === 'surface' && wider.target === 'agent' && narrower.scope === 'agent';
+}
+
 /** How long the content of the runs a rule covers really stays: agents, Studio and the Workflow Agent have a shortest time. */
 export function realKeepSeconds(rule: RuleTarget & { keepSeconds: number }, agentKeepSeconds: number): number {
   return onlyAgentRuns(rule) ? Math.max(rule.keepSeconds, agentKeepSeconds) : rule.keepSeconds;

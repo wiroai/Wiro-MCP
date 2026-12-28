@@ -8,13 +8,11 @@ import {
   previewMissingText,
   SURFACES,
   targetText,
-  wholeWallet,
   type ControlsWorkspace,
   type ResolvedTarget,
 } from '../utils/controls.js';
 import { goesText, keepWords, RIGHT_AWAY } from '../utils/retention.js';
 import {
-  accountRule,
   changeOutputShape,
   checkRuleTarget,
   CONFIRM_ARGUMENTS,
@@ -31,6 +29,7 @@ import {
   type ShownRule,
 } from '../utils/rule-change.js';
 import {
+  coversAll,
   MAX_KEEP_SECONDS,
   onlyAgentRuns,
   readRetentionList,
@@ -157,30 +156,29 @@ function setWarnings(before: RetentionRule | null, after: RetentionRule, { runs,
     warnings.push(`The content of ${those} cannot be brought back. It is deleted soon after this change where a run's time is `
       + 'already up, and otherwise once it is.');
   }
-  const account = accountRule(after, list);
-  const wider = account && realKeepSeconds({ ...after, keepSeconds: account.keepSeconds }, agentKeepSeconds);
-  if (wider !== undefined && wider <= real) {
-    warnings.push(`The rule for ${wholeWallet(kind)} already deletes this content ${goesText(wider, 'after a run ends')}, and the `
-      + 'shortest time wins, so this rule changes nothing while that one is there.');
+  const wider = list.rules.filter(rule => coversAll(rule, after)).sort((a, b) => a.keepSeconds - b.keepSeconds);
+  const sooner = wider[0] && realKeepSeconds({ ...after, keepSeconds: wider[0].keepSeconds }, agentKeepSeconds);
+  if (sooner !== undefined && sooner <= real) {
+    warnings.push(`The rule for ${targetText(wider[0], kind)} already deletes this content ${goesText(sooner, 'after a run ends')}, `
+      + 'and the shortest time wins, so this rule changes nothing while that one is there.');
   }
-  if (after.scope === 'account') {
-    const longer = list.rules.filter(rule => rule.scope !== 'account'
-      && realKeepSeconds({ ...rule, keepSeconds: after.keepSeconds }, agentKeepSeconds) < realKeepSeconds(rule, agentKeepSeconds));
-    if (longer.length > 0) {
-      const names = longer.slice(0, NAMED_RULES).map(rule => targetText(rule, kind)).join('; ');
-      const more = longer.length > NAMED_RULES ? `; and ${longer.length - NAMED_RULES} more` : '';
-      warnings.push(`${longer.length === 1 ? 'A narrower rule keeps' : 'Narrower rules keep'} content longer: ${names}${more}. The `
-        + 'shortest time wins, so this rule decides for those runs too.');
-    }
+  const longer = list.rules.filter(rule => coversAll(after, rule)
+    && realKeepSeconds({ ...rule, keepSeconds: after.keepSeconds }, agentKeepSeconds) < realKeepSeconds(rule, agentKeepSeconds));
+  if (longer.length > 0) {
+    const names = longer.slice(0, NAMED_RULES).map(rule => targetText(rule, kind)).join('; ');
+    const more = longer.length > NAMED_RULES ? `; and ${longer.length - NAMED_RULES} more` : '';
+    warnings.push(`${longer.length === 1 ? 'A narrower rule keeps' : 'Narrower rules keep'} content longer: ${names}${more}. The `
+      + 'shortest time wins, so this rule decides for those runs too.');
   }
   if (real < SHORT_KEEP_SECONDS) {
     warnings.push(`A result is there for only ${real === 0 ? RIGHT_AWAY : keepWords(real)} after its run ended. What nobody saved by `
       + 'then is gone, and making it again is a new charge.');
   }
-  // Records go by their own age, so those from before the rule go as well, also without `earlier`.
-  const kept = before ? recordsOf(before, kind) : [];
-  for (const [index, { kind: records, what, days }] of recordsOf(after, kind).entries()) {
-    if (kept[index] && kept[index].days <= days) continue;
+  // Records go by their own age, so those from before the rule go as well, also without `earlier`. What the rule it
+  // replaces or a wider one deletes by that age already is nothing new.
+  const already = [...(before ? [before] : []), ...wider].flatMap(rule => recordsOf(rule, kind));
+  for (const { kind: records, what, days } of recordsOf(after, kind)) {
+    if (already.some(other => other.kind === records && other.days <= days)) continue;
     const first = firstNight[records] ? `: ${firstNight[records]} the first night` : '';
     warnings.push(`Every night the rule also deletes ${what} from more than ${days} days ago, from before this change too${first}. That `
       + 'cannot be undone.');

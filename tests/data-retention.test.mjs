@@ -376,8 +376,7 @@ test('the summary warns when another rule already decides, and when this one dec
     { action: 'set', scope: 'agent', agent: 'Sales Bot', keep_seconds: 60 },
   );
   assert.ok(floor.lines.includes('**After:** content is deleted 3 days after a run ends (the rule says 1 minute, and agents, Studio and the Workflow Agent keep theirs at least 3 days); the agent\'s chats and activity log after 30 days'), floor.text);
-  assert.ok(floor.data.warnings.includes('The rule for the whole team already deletes this content 3 days after a run ends, and the shortest time wins, so this rule changes nothing while that one is there.'), floor.text);
-  assert.doesNotMatch(floor.text, /A result is there for only/);
+  assert.deepEqual(floor.data.warnings, ['The rule for the whole team already deletes this content 3 days after a run ends, and the shortest time wins, so this rule changes nothing while that one is there.'], 'and nothing about records that rule deletes already');
 
   // A short rule for everything also decides for a project that was to keep its content longer.
   const wide = await call(
@@ -387,6 +386,31 @@ test('the summary warns when another rule already decides, and when this one dec
   assert.ok(wide.data.warnings.includes('A narrower rule keeps content longer: the API key of project `Archive` (id `7`). The shortest time wins, so this rule decides for those runs too.'), wide.text);
   assert.ok(wide.data.warnings.includes('Every night the rule also deletes agents\' chats and activity log from more than 30 days ago, from before this change too. That cannot be undone.'), wide.text);
   assert.ok(wide.data.warnings.includes('Every night the rule also deletes the team\'s Wiro Enterprise records from more than 7 days ago, from before this change too. That cannot be undone.'), wide.text);
+});
+
+test('the rule for all agents is a wider one for each of them, like the whole wallet\'s', async () => {
+  const setFor = async (rules, args) => (await call(
+    { '/DataRetention/List': list(rules), '/UserAgent/MyAgents': AGENTS, '/DataRetention/Preview': preview(null, 0) },
+    { action: 'set', ...args },
+  )).data.warnings;
+  const agents = days => row({ guid: 'd-agents', scope: 'surface', target: 'agent', keepseconds: days * DAY });
+  const one = days => ({ scope: 'agent', agent: 'Sales Bot', keep_seconds: days * DAY });
+
+  assert.deepEqual(await setFor([agents(40)], one(60)), [
+    'The rule for agents (surface `agent`) already deletes this content 40 days after a run ends, and the shortest time wins, so this rule changes nothing while that one is there.',
+  ]);
+  // Of two wider rules the shorter one is named.
+  assert.deepEqual(await setFor([row({ keepseconds: 50 * DAY }), agents(40)], one(60)), await setFor([agents(40)], one(60)));
+  // This rule is the shorter one, also for the chats and the log.
+  assert.deepEqual(await setFor([agents(60), row({ keepseconds: 90 * DAY })], one(40)), [
+    'Every night the rule also deletes the agent\'s chats and activity log from more than 40 days ago, from before this change too. That cannot be undone.',
+  ]);
+  assert.deepEqual(await setFor([row({ ...BOT, keepseconds: 60 * DAY }), KEY], { scope: 'surface', surface: 'agent', keep_seconds: 40 * DAY }), [
+    `A narrower rule keeps content longer: agent \`Sales Bot\` (guid \`${AGENT}\`). The shortest time wins, so this rule decides for those runs too.`,
+    'Every night the rule also deletes agents\' chats and activity log from more than 40 days ago, from before this change too. That cannot be undone.',
+  ]);
+  // No other way in is covered by the rule for agents.
+  assert.deepEqual(await setFor([agents(40)], { scope: 'surface', surface: 'studio', keep_seconds: 60 * DAY }), []);
 });
 
 test('a personal account has no team records, and a member of the team can have a rule', async () => {
