@@ -55,7 +55,8 @@ const GOES_NOTE = 'What goes: the prompt, the settings and the files a run was g
   + 'files that were given to an agent or that it sent in its chat. Files that were uploaded and used in a run go too, also from '
   + 'My Files: with the last run that used them, at the earliest 15 minutes after it.';
 const STAYS_NOTE = 'What stays: each run with its model, time, status and price; uploaded files that no run ever used; saved '
-  + 'workflows and their files; training runs and the models they made; and what was published.';
+  + 'workflows and their files; training runs and the models they made; what was written in a chat with Studio or the Workflow '
+  + 'Agent, until that chat is deleted; and what was published.';
 const appliesNote = (earlier: boolean) => `It counts for runs that start from now on${earlier ? ', and for earlier ones too' : ''}. `
   + 'Deleted content cannot be brought back, so save what a run made before its time is up.';
 const SHORTEST_NOTE = 'Every rule that applies to a run counts, and the shortest time wins.';
