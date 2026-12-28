@@ -212,7 +212,7 @@ test('a set shows whose runs, the time in words, the rule it replaces and the ea
     '**Before:** content is deleted 7 days after a run ends; agents\' chats and activity log after 30 days; the team\'s Wiro Enterprise records after 7 days',
     '**After:** content is deleted 30 days after a run ends; agents\' chats and activity log after 30 days; the team\'s Wiro Enterprise records after 30 days',
     '**Earlier runs:** 1,234 finished runs this rule covers still hold their content, and this change leaves it there. Set `earlier` to true only when the user asks for it to be deleted too',
-    '- What goes: the prompt, the settings and the files a run was given, its answer and its output files, and the files given to an agent. Files that were uploaded and used in a run go too, also from My Files: with the last run that used them, at the earliest 15 minutes after it.',
+    '- What goes: the prompt, the settings and the files a run was given, its answer and its output files, and the files that were given to an agent or that it sent in its chat. Files that were uploaded and used in a run go too, also from My Files: with the last run that used them, at the earliest 15 minutes after it.',
     '- What stays: each run with its model, time, status and price; uploaded files that no run ever used; saved workflows and their files; training runs and the models they made; and what was published.',
     '- It counts for runs that start from now on. Deleted content cannot be brought back, so save what a run made before its time is up.',
     '- Runs that already ended and still wait for their time follow the longer time too.',

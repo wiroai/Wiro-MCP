@@ -51,8 +51,8 @@ const SHORT_KEEP_SECONDS = 300;
 const NAMED_RULES = 5;
 
 const GOES_NOTE = 'What goes: the prompt, the settings and the files a run was given, its answer and its output files, and the '
-  + 'files given to an agent. Files that were uploaded and used in a run go too, also from My Files: with the last run that '
-  + 'used them, at the earliest 15 minutes after it.';
+  + 'files that were given to an agent or that it sent in its chat. Files that were uploaded and used in a run go too, also from '
+  + 'My Files: with the last run that used them, at the earliest 15 minutes after it.';
 const STAYS_NOTE = 'What stays: each run with its model, time, status and price; uploaded files that no run ever used; saved '
   + 'workflows and their files; training runs and the models they made; and what was published.';
 const appliesNote = (earlier: boolean) => `It counts for runs that start from now on${earlier ? ', and for earlier ones too' : ''}. `
