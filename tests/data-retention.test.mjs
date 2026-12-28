@@ -356,6 +356,11 @@ test('a rule that changed after the summary is shown again, and nothing is saved
   assert.equal(again.data.before.keepSeconds, 3600);
   assert.equal(again.data.nextAction.arguments.updated_at, 150);
 
+  // Preview is read last, so the rule it names is the one the summary is about, also where List still had the one before.
+  const between = await call({ '/DataRetention/List': list([ACCOUNT]), '/DataRetention/Preview': preview(changed, 3) }, first.data.nextAction.arguments);
+  assert.equal(between.data.changedSinceSummary, true, between.text);
+  assert.equal(between.data.before.keepSeconds, 3600);
+
   // A confirm that comes from no summary is one more way to ask for the summary.
   const bare = await call({ '/DataRetention/List': list([ACCOUNT]), '/DataRetention/Preview': preview(ACCOUNT, 3) }, { action: 'set', scope: 'account', keep_seconds: DAY, confirm: true });
   assert.equal(bare.data.outcome, 'preview');
@@ -377,6 +382,13 @@ test('the summary warns when another rule already decides, and when this one dec
   );
   assert.ok(floor.lines.includes('**After:** content is deleted 3 days after a run ends (the rule says 1 minute, and agents, Studio and the Workflow Agent keep theirs at least 3 days); the agent\'s chats and activity log after 30 days'), floor.text);
   assert.deepEqual(floor.data.warnings, ['The rule for the whole team already deletes this content 3 days after a run ends, and the shortest time wins, so this rule changes nothing while that one is there.'], 'and nothing about records that rule deletes already');
+  // An answer that does not say how long agents keep theirs stands for the same 3 days.
+  const { agentkeepseconds: _said, ...unsaid } = list([]);
+  const silent = await call(
+    { '/DataRetention/List': unsaid, '/UserAgent/MyAgents': AGENTS, '/DataRetention/Preview': preview(null, 0) },
+    { action: 'set', scope: 'agent', agent: 'Sales Bot', keep_seconds: 60 },
+  );
+  assert.match(silent.data.after.summary, /^content is deleted 3 days after a run ends \(the rule says 1 minute, /);
 
   // A short rule for everything also decides for a project that was to keep its content longer.
   const wide = await call(
