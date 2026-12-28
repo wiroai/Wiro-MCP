@@ -1300,8 +1300,8 @@ const TOO_MANY_CHANGES = /\bToo many changes to\b/i;
 /** What Wiro answers for a route it does not have. */
 const UNKNOWN_ROUTE = /^Parsing url error\.?$/i;
 
-/** What Wiro answers when a rule did change, but the runs that wait for their time could not follow it. */
-const RULE_CHANGED_BUT = /^The rule is (saved|removed), but\b/i;
+/** What Wiro answers when a rule did change, but the runs that wait could not follow it, or it could not be shown. */
+const RULE_CHANGED_BUT = /^The rule is (?:saved|removed), but\b/i;
 
 /** Whether a call failed because this Wiro API does not have its route: an older one. */
 export function isUnknownRoute(error: unknown): boolean {
@@ -1352,10 +1352,11 @@ export function previewFailure(error: unknown, page: ControlsPage, workspace?: L
  */
 export function changeFailure(error: unknown, page: ControlsPage, unknownText: string, workspace?: LinkedWorkspace): Error {
   if (error instanceof ApiResultError) {
-    const changed = RULE_CHANGED_BUT.exec(error.message);
-    if (!changed) return new Error(refusalText(error.message));
-    // Its own words say what to do: save the rule again, or set it and remove it once more.
-    return new Error(`${withPeriod(error.message)}${changed[1].toLowerCase() === 'saved' ? ' Repeat this same call to do that.' : ''}`);
+    if (!RULE_CHANGED_BUT.test(error.message)) return new Error(refusalText(error.message));
+    // Its own words say what to do: save the rule again, set it and remove it once more, or list the rules.
+    const text = withPeriod(error.message);
+    if (/ Save it again\.$/i.test(text)) return new Error(`${text} Repeat this same call to do that.`);
+    return new Error(`${text}${/ List the rules to see it\.$/i.test(text) ? ' get_controls lists them.' : ''}`);
   }
   const text = errorText(error);
   if (TOO_MANY_CHANGES.test(text)) return new Error(`${withPeriod(text)} ${NOTHING_CHANGED}`);

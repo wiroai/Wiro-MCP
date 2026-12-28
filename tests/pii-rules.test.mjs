@@ -142,6 +142,11 @@ test('a set shows what the rule does and what it leaves alone, and the confirm s
   assert.ok(done.lines.includes(`**Now:** ${WORDS}`));
   assert.equal(done.data.after.guid, 'p-new');
 
+  // Saved, though Wiro could not show it: there is nothing to save again.
+  const unshown = await call({ ...routes, '/PiiProtection/Set': { result: false, errors: [{ code: 0, message: 'The rule is saved, but it could not be shown. List the rules to see it.' }], rule: null } }, summary.data.nextAction.arguments);
+  assert.equal(unshown.result.isError, true);
+  assert.equal(unshown.text, '## Error\n\nThe rule is saved, but it could not be shown. List the rules to see it. get_controls lists them.');
+
   // A confirm that comes from no summary only asks for the summary, and a yes for one target is none for another.
   for (const args of [{ action: 'set', scope: 'account', confirm: true }, { ...summary.data.nextAction.arguments, scope: 'surface', surface: 'api' }]) {
     const other = await call(routes, args);
