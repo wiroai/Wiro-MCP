@@ -182,7 +182,7 @@ LLM tasks return ordered segments: \`thinking\`, \`answer\`, \`function_call\` a
 - A model can continue a chat only when its schema lists \`session_id\`. Run the same model with the same \`session_id\` on every turn, the first one included, such as "launch-taglines", and send each next \`prompt\` without \`previousTaskToken\`: the model keeps the session's earlier turns. A turn whose content a Data Retention rule deleted is gone from the chat too: under a short rule, repeat in the \`prompt\` what the model must know.
 - \`previousTaskToken\`, the Task Token of a turn (never its task ID), continues only a turn that ended with tool calls, together with \`toolOutputs\`. Every task result shows its Task Token.
 - When a turn ends with tool calls, its \`nextAction\` is a \`run_model\` template. Run each requested call yourself, put each result in \`toolOutputs\` as \`{ "call_id": "...", "output": "..." }\`, and call \`run_model\` once with that template. Function calls carry their \`arguments\` as a JSON string; custom tool calls carry free-form \`input\`. Under a short Data Retention rule, send it within an hour: Wiro keeps the turn no longer than that for its next one.
-- \`pii_protection\` keeps personal data (names, email addresses, phone numbers, ID and card numbers, addresses) in the prompt, the chat messages and the tool outputs from the model, which reads a placeholder such as [PERSON_1] for each value. \`"ai"\`: Wiro keeps the values and the answer you read back carries them. \`"client"\` or \`"live"\`: Wiro keeps none of them, the answer holds the placeholders, and the result's note lists each placeholder with its value once. Use it when the user asks to keep personal data away from the model (client or live when they want Wiro to keep none of it either), and pass the same level on every turn of the chat. Files are not checked, and a model that is not an LLM refuses any level above \`"off"\`. A PII Protection rule of the workspace can raise a run that sends \`"off"\` or nothing to \`"ai"\`: \`get_controls\` lists those rules.
+- \`pii_protection\` keeps personal data (names, email addresses, phone numbers, ID and card numbers, addresses) in the prompt, the chat messages and the tool outputs from the model, which reads a placeholder such as [PERSON_1] for each value. \`"ai"\`: Wiro keeps the values and the answer you read back carries them. \`"client"\` or \`"live"\`: Wiro keeps none of them, the answer holds the placeholders, and the result's note lists each placeholder with its value once. Use it when the user asks to keep personal data away from the model (client or live when they want Wiro to keep none of it either), and pass the same level on every turn of the chat. It works with LLMs and with models whose form has a textarea, such as an image model's prompt; any other model refuses a level above \`"off"\`. A model that makes pictures, video or sound may draw or say a placeholder in place of a name. Files are not checked. A PII Protection rule of the workspace can raise a run that sends \`"off"\` or nothing to \`"ai"\`: \`get_controls\` lists those rules.
 `;
 
 const WORKFLOWS = `# Workflows: find, run and edit
@@ -724,7 +724,7 @@ Controls are a workspace's own rules for what it spends, which models it runs, h
 - A spend limit caps what the workspace spends in a month or in a day, in USD. Once it is reached, new work it covers is refused with error code 93, even when the wallet has money.
 - A Model Access rule allows or blocks models, by category or one by one. A blocked model is refused with error code 92 before anything runs.
 - A Data Retention rule says how long Wiro keeps what a run was given and what it made, counted from the end of the run. When the time is up that content is deleted; the run itself stays.
-- A PII Protection rule makes every text model run it covers hide personal data from the model, whatever the run itself asks for.
+- A PII Protection rule makes every run it covers hide personal data in its text from the model, whatever the run itself asks for.
 - A refusal runs nothing and charges nothing. Work that is already running finishes and is charged, with two exceptions. A realtime session or a voice call ends after the turn that uses a limit up, and says why. A deployed agent whose own limit is used up pauses at its next step, even in the middle of a reply.
 - The connected project decides the workspace: a personal project uses the personal account's controls, a team project the team's. A call cannot switch workspaces.
 - \`get_controls\` shows the workspace, whether this connection can change its controls, every limit with what it used and what is left, every rule in plain words, who changed each limit and rule last, and which way in, API key and, in a team, member this connection's own runs count as. It marks the limits and rules that cover them.
@@ -759,7 +759,7 @@ Each limit and each rule covers one scope:
   - \`workflow-agent\`: the Workflow Agent: the messages sent to it, whichever way they come in.
   - \`workflow\`: workflow runs and resumes and every step they run, also when this server starts them. A workflow that a deployed agent, Studio or the Workflow Agent starts keeps that surface instead.
   - A limit or a rule on \`web\`, \`api\` or \`mcp\` does not cover the work of \`apps\`, \`studio\`, \`workflow-agent\` or \`workflow\`.
-- \`agent\`: one deployed agent, by name or guid. PII Protection rules have no such scope. It covers the models the agent runs through Wiro, the chat model it answers with and its built-in voice: transcribing the voice notes it gets and speaking its voice replies, which count as Audio & Speech. Its own rule, the whole account's rule and the \`agent\` surface's rule all cover its chat model; member and API key rules do not. Only the agent's own rule covers its voice. Its spend limit counts all its AI usage, what its plan includes as well as what the Wiro balance pays, and the model runs it starts.
+- \`agent\`: one deployed agent, by name or guid. It covers the models the agent runs through Wiro, the chat model it answers with and its built-in voice: transcribing the voice notes it gets and speaking its voice replies, which count as Audio & Speech. Its own rule, the whole account's rule and the \`agent\` surface's rule all cover its chat model; member and API key rules do not. Only the agent's own rule covers its voice. Its spend limit counts all its AI usage, what its plan includes as well as what the Wiro balance pays, and the model runs it starts. PII Protection rules have no such scope.
 
 Studio and the Workflow Agent are not agents of the workspace. Their chat model and the models they run for a person are checked like that person's own runs, against the controls of the whole wallet, the member, the turn's project (the API key the message came with, or the workspace's Studio project for a message sent on wiro.ai) and the \`studio\` or \`workflow-agent\` surface, and the cost of their chat counts toward the spend limits. Their chat model is an LLM & Chat model: a rule that blocks LLM & Chat blocks it unless it allows that model by name, and a rule that lets only some models run blocks it unless it allows LLM & Chat or that model. A message whose chat model is blocked, the default one included when the message names none, is refused with error code 92 before anything is sent, and the refusal lists the chat models the rules allow. The Workflow Agent runs only its chat model.
 
@@ -814,11 +814,12 @@ To restrict one API key, give it its own limit or rule: that follows the key on 
 
 ## PII Protection rules
 
-- A rule works like \`run_model\`'s \`pii_protection\` set to "ai", for every text model run it covers: names, email addresses, phone numbers, ID and card numbers and addresses reach the model as placeholders such as [PERSON_1], and the answer comes back with the real values.
+- A rule works like \`run_model\`'s \`pii_protection\` set to "ai", for every run it covers: names, email addresses, phone numbers, ID and card numbers and addresses reach the model as placeholders such as [PERSON_1], and a text answer comes back with the real values.
+- It counts for LLMs and for models whose form has a textarea, such as an image model's prompt. A model that makes pictures, video or sound may draw or say a placeholder in place of a name: say so before a rule covers such runs, and when a result shows one.
 - "ai" is the one level a rule has. A run that asks for "off" or for nothing runs at "ai"; one that asks for "client" or "live" keeps that level.
 - A rule covers runs that people and their programs start: the scopes \`account\`, \`member\`, \`project\` and \`surface\`, and of the surfaces \`web\`, \`api\`, \`mcp\`, \`llm-gateway\`, \`extension\` and \`apps\`. Deployed agents, Studio, the Workflow Agent and workflows are not covered; a deployed agent has a PII Protection setting of its own.
 - One rule that applies is enough: a narrower one adds nothing to the whole wallet's.
-- Files are not checked, and a model without a text field runs as before.
+- Files are not checked, and any other model runs as before.
 
 ## How limits and rules combine
 
@@ -909,7 +910,7 @@ Keep content longer again:
 Hide personal data from the models:
 1. \`manage_pii_protection\` with \`action\` set and \`scope\` account, or a member, a project or a surface.
 2. Show the summary, wait for a yes, then confirm.
-3. Tell the user that every text model run it covers hides personal data from now on, and that agents, Studio, the Workflow Agent, workflows and files are not covered.
+3. Tell the user that every run it covers hides personal data in its text from now on, that a picture, video or sound may then show or say a placeholder, and that agents, Studio, the Workflow Agent, workflows and files are not covered.
 
 Raise or remove a limit:
 1. \`get_controls\` shows each limit with its \`limit_guid\`.

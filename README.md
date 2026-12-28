@@ -284,7 +284,8 @@ ID and card numbers and addresses, is hidden from the AI model at every level bu
 | `"ai"` | placeholders | yes | the real values |
 | `"client"`, `"live"` | placeholders | no | placeholders; the result's note lists each one with its value once |
 
-Files and attachments are not checked. Left out, a run is a plain run and a message
+Files and attachments are not checked. A model that makes pictures, video or sound may
+draw or say a placeholder in place of a name. Left out, a run is a plain run and a message
 follows the agent's own starting level; a level below the lowest one the agent
 allows is raised to it. Send it on every turn of a chat: a protected turn that ended
 with tool calls is continued at the same level, as its `nextAction` shows, so the
@@ -428,10 +429,12 @@ made, and what you published. Every rule that applies to a run counts, and the s
 wins. Agents, Studio and the Workflow Agent keep the content of their runs at least 3 days,
 so that they can finish their work. A model's provider keeps its own copy by its own rules.
 
-A PII Protection rule makes every text model run it covers hide personal data from the model,
+A PII Protection rule makes every run it covers hide personal data in its text from the model,
 as `pii_protection` `"ai"` does, whatever the run itself asks for: the runs of the whole
-wallet, one team member, one API key or one way in. It does not cover agents, Studio, the
-Workflow Agent or workflows; a deployed agent has a PII Protection setting of its own.
+wallet, one team member, one API key or one way in. A model that makes pictures, video or
+sound may then draw or say a placeholder, such as `[PERSON_1]`, in place of a name. A rule does
+not cover agents, Studio, the Workflow Agent or workflows; a deployed agent has a PII
+Protection setting of its own.
 
 | Tool | Description |
 |------|-------------|

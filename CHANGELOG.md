@@ -16,8 +16,9 @@ Notable changes to `@wiro-ai/wiro-mcp`. Releases before 2.0.0 are described on t
   - The summary warns when results are there for only a short time, when a wider rule already deletes the same content
     sooner, when narrower rules keep it longer, and which records the rule deletes by their own age every night, with how
     many go the first night.
-- PII Protection rules. `manage_pii_protection` makes every text model run of the whole wallet, one team member, one API
-  key or one way in hide personal data from the model, whatever the run itself asks for, and removes such a rule.
+- PII Protection rules. `manage_pii_protection` makes every run of the whole wallet, one team member, one API key or one
+  way in hide personal data in its text from the model, whatever the run itself asks for, and removes such a rule. The
+  change summary warns that a model that makes pictures, video or sound may draw or say a placeholder.
 - `get_controls` lists the rules of both kinds, in `dataRetentionRules` and `piiProtectionRules`. When they cannot be
   read, one line says so and the rest of the answer stands.
 - The `controls` playbook explains both kinds and has recipes for them.

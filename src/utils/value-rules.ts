@@ -16,7 +16,7 @@ import {
 import { goesText, keepWords } from './retention.js';
 
 // The two kinds of Controls rules that hold one value: Data Retention (how long the content of a run is kept after it
-// ends) and PII Protection (text model runs hide personal data from the model, whatever the run asks for). Here are
+// ends) and PII Protection (runs hide personal data in their text from the model, whatever they ask for). Here are
 // their lists and the words for a rule; what every kind of rule shares is in controls.ts.
 
 const DAY = 86_400;
@@ -161,12 +161,12 @@ export async function readPiiList(client: WiroClient, signal?: AbortSignal): Pro
 
 /** A PII Protection rule in plain words. */
 export function piiRuleWords(rule: Pick<PiiRule, 'level'>): string {
-  return `every text model run hides personal data from the model, at level ${rule.level} or higher`;
+  return `every run it covers hides personal data in its text from the model, at level ${rule.level} or higher`;
 }
 
 export const piiRuleViewSchema = z.object({
   ...ruleBaseShape,
-  level: z.string().describe('The lowest PII Protection level a covered text model run takes: ai.'),
+  level: z.string().describe('The lowest PII Protection level a covered run takes: ai.'),
 }).loose();
 
 export function piiRuleView(rule: PiiRule, caller: Caller | undefined): z.infer<typeof piiRuleViewSchema> {
