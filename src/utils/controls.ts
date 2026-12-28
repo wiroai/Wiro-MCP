@@ -4,10 +4,12 @@ import { WiroApiError, type WiroClient } from '../client.js';
 import {
   ApiResultError,
   asString,
+  DATA_RETENTION_URL,
   errorText,
   isOutcomeUnknown,
   isPlainObject,
   MODEL_ACCESS_URL,
+  PII_PROTECTION_URL,
   requireApiSuccess,
   SPEND_LIMITS_URL,
   toNumber,
@@ -27,13 +29,16 @@ import { keySafeErrorText, readProjects } from './wiro-project.js';
 import { canonicalStringify } from './workflow-artifacts.js';
 
 // Controls: a workspace's Spend Limits (caps on what it spends in a month or a
-// day) and Model Access rules (which models it may run). The four controls
-// tools share what is here: reading Wiro's lists, naming a limit's or a rule's
-// target, putting a rule in plain words, and turning a refused or failed change
-// into a sentence that says what happened. Every field shown is rebuilt from an
-// allowlist, and names people wrote stay in code spans.
+// day), Model Access rules (which models it may run), Data Retention rules (how
+// long its runs keep their content) and PII Protection rules (whose text model
+// runs always hide personal data). The controls tools share what is here:
+// reading Wiro's lists, naming a limit's or a rule's target, putting a rule in
+// plain words, and turning a refused or failed change into a sentence that says
+// what happened. The last two kinds' own values and words are in value-rules.ts.
+// Every field shown is rebuilt from an allowlist, and names people wrote stay in
+// code spans.
 
-/** What a Model Access rule can cover. A spend limit covers these, and a department. */
+/** What a rule can cover. A spend limit covers these, and a department. */
 export const CONTROL_SCOPES = ['account', 'member', 'project', 'surface', 'agent'] as const;
 export type ControlScope = typeof CONTROL_SCOPES[number];
 
@@ -610,27 +615,49 @@ export interface RuleModelEntry {
   access: Access;
 }
 
-export interface RuleRow {
+/** What a rule of any kind has besides its value: whose runs it covers, and who changed it last. */
+export interface RuleBase {
   guid?: string;
   scope: ControlScope;
+  /** '' for the whole wallet. */
   target: string;
   targetName?: string;
-  /** What every model the rule names neither by category nor by name gets ("everything else"). */
-  access: Access;
-  categories: Partial<Record<CategoryKey, Access>>;
-  models: RuleModelEntry[];
   createdAt?: number;
   updatedAt?: number;
   updatedBy?: ChangedBy;
 }
 
-/** A rule row of ModelAccess/List, /Preview, /Set or /Check, rebuilt from an allowlist. */
-export function toRuleRow(row: Record<string, unknown>): RuleRow | null {
+/** A rule's scope, target and last change, rebuilt from an allowlist; null for a scope this version does not know. */
+export function toRuleBase(row: Record<string, unknown>): RuleBase | null {
   const scope = row.scope;
   if (!isScope(scope)) return null;
   const guid = textValue(row.guid, 64);
-  const target = scope === 'account' ? '' : textValue(row.target) ?? '';
   const targetName = textValue(row.targetlabel);
+  const createdAt = unixValue(row.createdat);
+  const updatedAt = unixValue(row.updatedat);
+  const updatedBy = toChangedBy(row.updatedby);
+  return {
+    ...(guid ? { guid } : {}),
+    scope,
+    target: scope === 'account' ? '' : textValue(row.target) ?? '',
+    ...(targetName ? { targetName } : {}),
+    ...(createdAt ? { createdAt } : {}),
+    ...(updatedAt ? { updatedAt } : {}),
+    ...(updatedBy ? { updatedBy } : {}),
+  };
+}
+
+export interface RuleRow extends RuleBase {
+  /** What every model the rule names neither by category nor by name gets ("everything else"). */
+  access: Access;
+  categories: Partial<Record<CategoryKey, Access>>;
+  models: RuleModelEntry[];
+}
+
+/** A rule row of ModelAccess/List, /Preview, /Set or /Check, rebuilt from an allowlist. */
+export function toRuleRow(row: Record<string, unknown>): RuleRow | null {
+  const base = toRuleBase(row);
+  if (!base) return null;
   const categories: Partial<Record<CategoryKey, Access>> = {};
   const entries = Array.isArray(row.categories)
     ? row.categories.filter(isPlainObject).map(entry => [entry.category, entry.access] as const)
@@ -645,21 +672,7 @@ export function toRuleRow(row: Record<string, unknown>): RuleRow | null {
     const title = textValue(entry.title);
     return [{ id, model: model ?? null, ...(title ? { title } : {}), access: entry.access }];
   });
-  const createdAt = unixValue(row.createdat);
-  const updatedAt = unixValue(row.updatedat);
-  const updatedBy = toChangedBy(row.updatedby);
-  return {
-    ...(guid ? { guid } : {}),
-    scope,
-    target,
-    ...(targetName ? { targetName } : {}),
-    access: row.access === 'block' ? 'block' : 'allow',
-    categories,
-    models,
-    ...(createdAt ? { createdAt } : {}),
-    ...(updatedAt ? { updatedAt } : {}),
-    ...(updatedBy ? { updatedBy } : {}),
-  };
+  return { ...base, access: row.access === 'block' ? 'block' : 'allow', categories, models };
 }
 
 /** The category labels a ModelAccess/List answer gives, over the built-in ones. */
@@ -683,7 +696,7 @@ export function entryName(entry: Pick<RuleModelEntry, 'id' | 'model'>, quote: bo
   return quote ? quotedSpan(entry.model) : entry.model;
 }
 
-function listText(items: string[]): string {
+export function listText(items: string[]): string {
   if (items.length <= 1) return items.join('');
   return `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
 }
@@ -730,12 +743,33 @@ export function blocksSomething(rule: { access: Access; categories: RuleRow['cat
     || rule.models.some(entry => entry.access === 'block');
 }
 
-export const ruleViewSchema = z.object({
+/** What a rule of any kind shows around its value. */
+export const ruleBaseShape = {
   guid: z.string().optional(),
   scope: z.enum(CONTROL_SCOPES).describe('Whose runs the rule covers: the whole wallet (account), one team member, one API key (project), one way in (surface) or one agent.'),
   target: z.string().optional().describe('The member\'s user id, the project id, the surface or the agent guid; absent for the whole wallet.'),
   targetName: z.string().optional(),
   thisConnection: z.boolean().optional().describe('True for the API key this connection uses, the surface it counts as, or in a team the member it acts as.'),
+  summary: z.string().describe('The rule in plain words.'),
+  updatedAt: z.number().int().optional().describe('When the rule last changed, in Unix seconds.'),
+  updatedBy: changedBySchema.optional(),
+};
+
+export function ruleBaseView(rule: RuleBase, caller: Caller | undefined) {
+  const version = rule.updatedAt ?? rule.createdAt;
+  return {
+    ...(rule.guid ? { guid: rule.guid } : {}),
+    scope: rule.scope,
+    ...(rule.scope !== 'account' ? { target: rule.target } : {}),
+    ...(rule.targetName ? { targetName: rule.targetName } : {}),
+    ...(isThisConnection(rule.scope, rule.target, caller) ? { thisConnection: true } : {}),
+    ...(version ? { updatedAt: version } : {}),
+    ...(rule.updatedBy ? { updatedBy: rule.updatedBy } : {}),
+  };
+}
+
+export const ruleViewSchema = z.object({
+  ...ruleBaseShape,
   everythingElse: z.enum(['allow', 'block']).describe('What a model the rule names neither by category nor by name gets.'),
   categories: z.array(z.object({
     category: z.enum(CATEGORY_KEYS),
@@ -748,21 +782,13 @@ export const ruleViewSchema = z.object({
     title: z.string().optional(),
     access: z.enum(['allow', 'block']),
   })),
-  summary: z.string().describe('The rule in plain words.'),
-  updatedAt: z.number().int().optional().describe('When the rule last changed, in Unix seconds.'),
-  updatedBy: changedBySchema.optional(),
 });
 
 export type RuleView = z.infer<typeof ruleViewSchema>;
 
 export function ruleView(rule: RuleRow, labels: CategoryLabels, caller: Caller | undefined): RuleView {
-  const version = rule.updatedAt ?? rule.createdAt;
   return {
-    ...(rule.guid ? { guid: rule.guid } : {}),
-    scope: rule.scope,
-    ...(rule.scope !== 'account' ? { target: rule.target } : {}),
-    ...(rule.targetName ? { targetName: rule.targetName } : {}),
-    ...(isThisConnection(rule.scope, rule.target, caller) ? { thisConnection: true } : {}),
+    ...ruleBaseView(rule, caller),
     everythingElse: rule.access,
     categories: CATEGORY_KEYS.flatMap(category => {
       const access = rule.categories[category];
@@ -770,16 +796,19 @@ export function ruleView(rule: RuleRow, labels: CategoryLabels, caller: Caller |
     }),
     models: rule.models.map(entry => ({ id: entry.id, model: entry.model, ...(entry.title ? { title: entry.title } : {}), access: entry.access })),
     summary: ruleSummary(rule, labels),
-    ...(version ? { updatedAt: version } : {}),
-    ...(rule.updatedBy ? { updatedBy: rule.updatedBy } : {}),
   };
 }
 
-/** One line of a rule list: at most ten models are named in the text. */
-export function ruleLine(rule: RuleRow, labels: CategoryLabels, kind: ControlsWorkspace['kind'], caller: Caller | undefined): string {
+/** One line of a list of rules of any kind: whose runs it covers, the rule in words, its guid and its last change. */
+export function listedRuleLine(rule: RuleBase, words: string, kind: ControlsWorkspace['kind'], caller: Caller | undefined): string {
   const view = { scope: rule.scope, target: rule.target, targetName: rule.targetName, thisConnection: isThisConnection(rule.scope, rule.target, caller) };
   const trailer = lineTrailer(rule.guid ? `rule_guid ${quotedSpan(rule.guid)}` : undefined, changedByText(rule, kind, caller));
-  return `- Rule for ${targetText(view, kind)}: ${ruleSummary(rule, labels, { quote: true, maxModels: 10 })}${trailer}`;
+  return `- Rule for ${targetText(view, kind)}: ${words}${trailer}`;
+}
+
+/** One line of the Model Access rules: at most ten models are named in the text. */
+export function ruleLine(rule: RuleRow, labels: CategoryLabels, kind: ControlsWorkspace['kind'], caller: Caller | undefined): string {
+  return listedRuleLine(rule, ruleSummary(rule, labels, { quote: true, maxModels: 10 }), kind, caller);
 }
 
 /** The model that transcribes the voice notes of an agent that chats on Gemini. It is an LLM & Chat model too. */
@@ -887,10 +916,14 @@ export interface LimitList {
   limits: LimitRow[];
 }
 
-export interface RuleList {
+/** The rules of one kind, with the workspace they belong to and how this connection's own runs count. */
+export interface RulesOf<R extends RuleBase> {
   workspace: ControlsWorkspace;
   caller?: Caller;
-  rules: RuleRow[];
+  rules: R[];
+}
+
+export interface RuleList extends RulesOf<RuleRow> {
   labels: CategoryLabels;
 }
 
@@ -914,19 +947,30 @@ export async function readLimitList(client: WiroClient, signal?: AbortSignal): P
   };
 }
 
-/** The workspace's Model Access rules and the categories a rule can name. Throws when they cannot be read. */
-export async function readRuleList(client: WiroClient, signal?: AbortSignal): Promise<RuleList> {
-  const body = requireApiSuccess(
-    await client.post<ListBody & { rules?: unknown; categories?: unknown }>('/ModelAccess/List', {}, signal),
-    'The Model Access rules could not be read.',
-  );
+/** The rules a kind's List route answers, and the answer itself for what a kind adds to it. Throws when they cannot be read. */
+export async function readRulesOf<R extends RuleBase>(
+  client: WiroClient,
+  route: string,
+  toRule: (row: Record<string, unknown>) => R | null,
+  failed: string,
+  signal?: AbortSignal,
+): Promise<{ list: RulesOf<R>; body: Record<string, unknown> }> {
+  const body = requireApiSuccess(await client.post<ListBody & { rules?: unknown }>(route, {}, signal), failed);
   const caller = toCaller(body.caller);
   return {
-    workspace: toWorkspace(body.workspace),
-    ...(caller ? { caller } : {}),
-    rules: rowsOf(body.rules).map(toRuleRow).filter((row): row is RuleRow => row !== null),
-    labels: toCategoryLabels(body.categories),
+    list: {
+      workspace: toWorkspace(body.workspace),
+      ...(caller ? { caller } : {}),
+      rules: rowsOf(body.rules).map(toRule).filter((row): row is R => row !== null),
+    },
+    body: body as Record<string, unknown>,
   };
+}
+
+/** The workspace's Model Access rules and the categories a rule can name. Throws when they cannot be read. */
+export async function readRuleList(client: WiroClient, signal?: AbortSignal): Promise<RuleList> {
+  const { list, body } = await readRulesOf(client, '/ModelAccess/List', toRuleRow, 'The Model Access rules could not be read.', signal);
+  return { ...list, labels: toCategoryLabels(body.categories) };
 }
 
 // ------------------------------------------------------------------ targets
@@ -951,8 +995,8 @@ export interface ResolvedTarget {
 
 const TARGET_FIELDS = ['member', 'group', 'project', 'surface', 'agent'] as const;
 
-/** Checks before any call that the target arguments fit the scope. Throws a sentence. */
-export function checkTargetArguments(args: TargetArgs): void {
+/** Checks before any call that the target arguments fit the scope. Throws a sentence. `surfaces` are the ones it can name. */
+export function checkTargetArguments(args: TargetArgs, surfaces: readonly Surface[] = SURFACES): void {
   if (!args.scope) {
     const given = TARGET_FIELDS.filter(field => args[field] !== undefined);
     if (given.length > 0) throw new Error(`\`${given[0]}\` names a target, so \`scope\` must say what it is: ${given[0]}.`);
@@ -972,7 +1016,7 @@ export function checkTargetArguments(args: TargetArgs): void {
     throw new Error('Scope group needs `group`: the department\'s name, as get_controls shows it, or the name of a new one.');
   }
   if (args.scope === 'surface' && !args.surface) {
-    throw new Error(`Scope surface needs \`surface\`: one of ${SURFACES.join(', ')}.`);
+    throw new Error(`Scope surface needs \`surface\`: one of ${surfaces.join(', ')}.`);
   }
   if (args.scope === 'agent' && !args.agent?.trim()) {
     throw new Error('Scope agent needs `agent`: the agent\'s name or guid, as list_my_agents shows them.');
@@ -1206,7 +1250,15 @@ export async function resolveTarget(
 
 // ------------------------------------------------------------------- errors
 
-export type ControlsPage = 'spend-limits' | 'model-access';
+export type ControlsPage = 'spend-limits' | 'model-access' | 'data-retention' | 'pii-protection';
+
+/** The Controls pages of the Wiro dashboard: what each is called, and its address. */
+export const CONTROLS_PAGES: Record<ControlsPage, { name: string; url: string }> = {
+  'spend-limits': { name: 'Spend Limits', url: SPEND_LIMITS_URL },
+  'model-access': { name: 'Model Access', url: MODEL_ACCESS_URL },
+  'data-retention': { name: 'Data Retention', url: DATA_RETENTION_URL },
+  'pii-protection': { name: 'PII Protection', url: PII_PROTECTION_URL },
+};
 
 /** The workspace a Controls link opens in, where it is known. */
 export type LinkedWorkspace = Pick<ControlsWorkspace, 'kind' | 'teamGuid'>;
@@ -1220,7 +1272,7 @@ const LINKED_TEAM_GUID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
  * The page's plain address when the workspace is not known.
  */
 export function controlsPageUrl(page: ControlsPage, workspace?: LinkedWorkspace): string {
-  const url = page === 'spend-limits' ? SPEND_LIMITS_URL : MODEL_ACCESS_URL;
+  const { url } = CONTROLS_PAGES[page];
   const named = workspace?.kind === 'personal'
     ? 'personal'
     : workspace?.kind === 'team' && workspace.teamGuid && LINKED_TEAM_GUID.test(workspace.teamGuid) ? workspace.teamGuid : undefined;
@@ -1228,8 +1280,7 @@ export function controlsPageUrl(page: ControlsPage, workspace?: LinkedWorkspace)
 }
 
 function pageText(page: ControlsPage, workspace?: LinkedWorkspace): string {
-  const url = controlsPageUrl(page, workspace);
-  return page === 'spend-limits' ? `the Spend Limits page of the Wiro dashboard: ${url}` : `the Model Access page of the Wiro dashboard: ${url}`;
+  return `the ${CONTROLS_PAGES[page].name} page of the Wiro dashboard: ${controlsPageUrl(page, workspace)}`;
 }
 
 /** An older Wiro API has no change summary for controls, so no change goes through this server. */
@@ -1244,10 +1295,19 @@ function keyRefusedText(page: ControlsPage, workspace?: LinkedWorkspace): string
 
 /** The refusal an older Wiro API gives a change made with an API key. */
 const KEY_CANNOT_CHANGE = /API keys can't manage teams or organizations/i;
-/** Wiro's limit on how many changes API keys may make in an hour. */
-const TOO_MANY_CHANGES = /Too many changes to Spend Limits and Model Access/i;
+/** Wiro's limit on how many changes to controls API keys may make in an hour. */
+const TOO_MANY_CHANGES = /\bToo many changes to\b/i;
 /** What Wiro answers for a route it does not have. */
 const UNKNOWN_ROUTE = /^Parsing url error\.?$/i;
+
+/** What Wiro answers when a rule did change, but the runs that wait for their time could not follow it. */
+const RULE_CHANGED_BUT = /^The rule is (saved|removed), but\b/i;
+
+/** Whether a call failed because this Wiro API does not have its route: an older one. */
+export function isUnknownRoute(error: unknown): boolean {
+  if (error instanceof ApiResultError) return UNKNOWN_ROUTE.test(error.message.trim());
+  return error instanceof WiroApiError && error.status === 404;
+}
 
 function withPeriod(text: string): string {
   const trimmed = text.trim();
@@ -1277,10 +1337,8 @@ export function readFailure(what: string, error: unknown): Error {
 
 /** Why a change summary could not be made. A route the API does not have means the change cannot be previewed. */
 export function previewFailure(error: unknown, page: ControlsPage, workspace?: LinkedWorkspace): Error {
-  if (error instanceof ApiResultError) {
-    return new Error(UNKNOWN_ROUTE.test(error.message.trim()) ? previewMissingText(page, workspace) : refusalText(error.message));
-  }
-  if (error instanceof WiroApiError && error.status === 404) return new Error(previewMissingText(page, workspace));
+  if (isUnknownRoute(error)) return new Error(previewMissingText(page, workspace));
+  if (error instanceof ApiResultError) return new Error(refusalText(error.message));
   const text = errorText(error);
   if (TOO_MANY_CHANGES.test(text)) return new Error(`${withPeriod(text)} ${NOTHING_CHANGED}`);
   if (error instanceof WiroApiError && error.status === 401 && KEY_CANNOT_CHANGE.test(text)) return new Error(keyRefusedText(page, workspace));
@@ -1293,7 +1351,12 @@ export function previewFailure(error: unknown, page: ControlsPage, workspace?: L
  * gone through, so `unknownText` says how to find out.
  */
 export function changeFailure(error: unknown, page: ControlsPage, unknownText: string, workspace?: LinkedWorkspace): Error {
-  if (error instanceof ApiResultError) return new Error(refusalText(error.message));
+  if (error instanceof ApiResultError) {
+    const changed = RULE_CHANGED_BUT.exec(error.message);
+    if (!changed) return new Error(refusalText(error.message));
+    // Its own words say what to do: save the rule again, or set it and remove it once more.
+    return new Error(`${withPeriod(error.message)}${changed[1].toLowerCase() === 'saved' ? ' Repeat this same call to do that.' : ''}`);
+  }
   const text = errorText(error);
   if (TOO_MANY_CHANGES.test(text)) return new Error(`${withPeriod(text)} ${NOTHING_CHANGED}`);
   if (error instanceof WiroApiError && error.status === 401 && KEY_CANNOT_CHANGE.test(text)) return new Error(keyRefusedText(page, workspace));
@@ -1308,14 +1371,14 @@ export function changeFailure(error: unknown, page: ControlsPage, unknownText: s
  */
 export function cannotChangeText(
   workspace: LinkedWorkspace,
-  what: 'spend limits' | 'Model Access rules',
+  what: 'spend limits' | `${string} rules`,
   page: ControlsPage,
   keyAccess?: KeyAccess,
 ): string {
   const url = controlsPageUrl(page, workspace);
   if (isLimitedKeyAccess(keyAccess)) {
     return `${keyAccessCannot(keyAccess, `change ${what}`)} ${NOTHING_CHANGED} ${KEY_ACCESS_CHANGER} `
-      + `${page === 'spend-limits' ? 'Spend Limits' : 'Model Access'} page: ${url}.`;
+      + `${CONTROLS_PAGES[page].name} page: ${url}.`;
   }
   if (workspace.kind === 'team') {
     return `Only a team admin or the organization's owner can change this team's ${what}, and this connection acts as a team `

@@ -5,7 +5,6 @@ import {
   ApiResultError,
   asString,
   errorResult,
-  errorText,
   isPlainObject,
   requireApiSuccess,
   type ApiEnvelope,
@@ -15,28 +14,23 @@ import {
   blocksSomething,
   CATEGORY_KEYS,
   changeFailure,
-  checkTargetArguments,
   confirmLead,
   confirmState,
   CONTROL_SCOPES,
-  cannotChangeText,
   controlsPageUrl,
   entryName,
   GEMINI_VOICE_MODEL,
   isCategory,
-  isThisConnection,
   MAX_RULE_MODELS,
   NOTHING_CHANGED,
   previewFailure,
   previewMissingText,
-  readFailure,
   readRuleList,
-  resolveTarget,
   ruleSummary,
   ruleView,
   ruleViewSchema,
+  sameId,
   summaryId,
-  summaryIdSchema,
   SURFACES,
   targetArgument,
   targetText,
@@ -53,19 +47,35 @@ import {
   type RuleDecision,
   type RuleList,
   type RuleRow,
-  type Surface,
 } from '../utils/controls.js';
-import { keyAccessRefusal, type KeyAccess } from '../utils/key-access.js';
 import { jsonSpan, quotedSpan } from '../utils/quoted-text.js';
-import { nextActionSchema, strictInput } from './schemas.js';
+import {
+  accountRule,
+  ASK_REASON,
+  bullets,
+  changeOutputShape,
+  changeResult,
+  checkRuleTarget,
+  CONFIRM_ARGUMENTS,
+  EVERY_SURFACE,
+  inputError,
+  locateForSet,
+  nextLine,
+  removeRule,
+  SET_UNKNOWN,
+  TARGET_ARGUMENTS,
+  targetView,
+  unchangedRule,
+  withRules,
+  type Outcome,
+  type Removal,
+  type RuleArgs,
+  type ShownRule,
+} from '../utils/rule-change.js';
+import { strictInput } from './schemas.js';
 
 const MAX_MODELS_PER_CALL = 50;
 
-const SET_UNKNOWN = 'The outcome is not known: the rule may or may not have changed. get_controls shows the rule as it '
-  + 'is now, and repeating this same call is safe, since it asks for the same rule.';
-const REMOVE_UNKNOWN = 'The outcome is not known: the rule may or may not be removed. get_controls shows whether it is '
-  + 'still there, and repeating this same call is safe.';
-const ASK_REASON = 'Ask the user to confirm this change first.';
 const APPLIES_NOTE = 'It applies to runs that start from now on; work already running is not stopped.';
 const AGENT_NOTE = 'The agent follows a change to its own rule within about a minute.';
 
@@ -99,23 +109,12 @@ function voiceWarnings(before: RuleRow | null, after: RuleRow, chatModel: string
 
 type EntryAccess = Access | 'unset';
 
-interface Args {
+interface Args extends RuleArgs {
   action: 'update' | 'replace' | 'remove';
-  scope?: ControlScope;
-  member?: string;
-  project?: string;
-  surface?: Surface;
-  agent?: string;
   everything_else?: Access;
   categories?: Array<{ category: CategoryKey; access: EntryAccess }>;
   models?: Array<{ model: string; access: EntryAccess }>;
-  rule_guid?: string;
-  confirm: boolean;
-  updated_at?: number;
-  summary_id?: string;
 }
-
-type Outcome = 'preview' | 'saved' | 'removed' | 'unchanged' | 'refused';
 
 /** The rule a change asks for: entries the rule holds keep their id, new ones go by the name given. */
 interface Draft {
@@ -124,89 +123,20 @@ interface Draft {
   models: Array<{ ref: string; id?: string; access: Access }>;
 }
 
-interface Located {
-  target: ResolvedTarget;
-  existing: RuleRow | null;
-}
-
 const fromTo = z.enum(['allow', 'block', 'not named']);
 
 const outputSchema = {
   action: z.enum(['update', 'replace', 'remove']),
-  outcome: z.enum(['preview', 'saved', 'removed', 'unchanged', 'refused'])
-    .describe('preview: a change summary, nothing changed yet. saved or removed: done. unchanged: it was already so. refused: nothing was changed, and message says why.'),
-  workspace: z.object({
-    kind: z.enum(['personal', 'team', 'unknown']),
-    canManage: z.boolean(),
-  }),
-  target: z.object({
-    scope: z.enum(CONTROL_SCOPES),
-    target: z.string().optional(),
-    targetName: z.string().optional(),
-    thisConnection: z.boolean().optional(),
-  }).optional(),
-  before: ruleViewSchema.nullable().describe('The rule before the change; null when there was none.'),
-  after: ruleViewSchema.nullable().describe('The rule after the change; null for a removal.'),
+  ...changeOutputShape(ruleViewSchema),
   changes: z.object({
     everythingElse: z.object({ from: fromTo, to: fromTo }).optional(),
     categories: z.array(z.object({ category: z.enum(CATEGORY_KEYS), label: z.string(), from: fromTo, to: fromTo })),
     models: z.array(z.object({ id: z.string(), model: z.string().nullable(), title: z.string().optional(), from: fromTo, to: fromTo })),
   }).optional(),
-  changedSinceSummary: z.boolean().optional().describe('True when the rule changed after the summary the user saw: this is a new summary, and nothing was saved.'),
-  warnings: z.array(z.string()),
-  notes: z.array(z.string()),
-  message: z.string(),
-  dashboardUrl: z.string(),
-  nextAction: nextActionSchema.optional(),
 };
-
-function inputError(text: string): Error {
-  return new Error(`${text} ${NOTHING_CHANGED}`);
-}
-
-function sameTarget(a: string, b: string): boolean {
-  return a.toLowerCase() === b.toLowerCase();
-}
-
-function result(structured: Record<string, unknown>, lines: string[]) {
-  return { content: [{ type: 'text' as const, text: lines.join('\n') }], structuredContent: structured };
-}
-
-function targetView(target: ResolvedTarget) {
-  return {
-    scope: target.scope,
-    ...(target.scope !== 'account' ? { target: target.target } : {}),
-    ...(target.targetName ? { targetName: target.targetName } : {}),
-    ...(target.thisConnection ? { thisConnection: true } : {}),
-  };
-}
-
-function nextLine(nextAction: { tool: string; arguments: Record<string, unknown>; reason: string } | undefined): string[] {
-  return nextAction ? ['', `**Next:** \`${nextAction.tool}\` with ${jsonSpan(nextAction.arguments)}. ${nextAction.reason}`] : [];
-}
-
-function bullets(warnings: string[], notes: string[]): string[] {
-  const all = [...warnings.map(warning => `Warning: ${warning}`), ...notes];
-  return all.length > 0 ? ['', ...all.map(line => `- ${line}`)] : [];
-}
 
 function word(access: Access | 'not named'): string {
   return access === 'allow' ? 'allowed' : access === 'block' ? 'blocked' : 'not named';
-}
-
-function refusedResult(action: Args['action'], workspace: ControlsWorkspace, keyAccess?: KeyAccess) {
-  const message = cannotChangeText(workspace, 'Model Access rules', 'model-access', keyAccess);
-  return result({
-    action,
-    outcome: 'refused' satisfies Outcome,
-    workspace: { kind: workspace.kind, canManage: false },
-    before: null,
-    after: null,
-    warnings: [],
-    notes: [],
-    message,
-    dashboardUrl: controlsPageUrl('model-access', workspace),
-  }, ['## Not changed', '', message]);
 }
 
 /** Refusals that need no call: arguments that do not fit together. */
@@ -228,48 +158,7 @@ function checkArguments(args: Args): void {
   const models = args.models ?? [];
   const twiceModel = models.find((entry, index) => models.findIndex(other => other.model.toLowerCase() === entry.model.toLowerCase()) !== index);
   if (twiceModel) throw inputError(`${quotedSpan(twiceModel.model)} is named twice.`);
-  if (!args.rule_guid && !args.scope) {
-    throw inputError('Name the rule: scope with its target (member, project, surface or agent), or rule_guid from get_controls.');
-  }
-  try {
-    if (!args.rule_guid) checkTargetArguments(args);
-  } catch (error) {
-    throw inputError(errorText(error));
-  }
-}
-
-/** The rule a call names: from rule_guid, or from the scope and its target. One rule per scope and target. */
-async function locate(client: WiroClient, args: Args, list: RuleList, signal: AbortSignal): Promise<Located | string> {
-  if (args.rule_guid) {
-    const rule = list.rules.find(candidate => candidate.guid === args.rule_guid);
-    if (!rule) return `No rule with rule_guid ${quotedSpan(args.rule_guid)} is in this workspace.`;
-    const fields = (['member', 'project', 'surface', 'agent'] as const).filter(field => args[field] !== undefined);
-    const conflict = (args.scope !== undefined && args.scope !== rule.scope)
-      || fields.some(field => field !== rule.scope
-        || (!sameTarget(String(args[field]).trim(), rule.target) && !sameTarget(String(args[field]).trim(), rule.targetName ?? '')));
-    if (conflict) {
-      throw inputError(`rule_guid already names the rule for ${targetText(rule, list.workspace.kind)}: leave out scope and its target, or name the same ones.`);
-    }
-    return {
-      target: {
-        scope: rule.scope,
-        target: rule.target,
-        ...(rule.targetName ? { targetName: rule.targetName } : {}),
-        thisConnection: isThisConnection(rule.scope, rule.target, list.caller),
-      },
-      existing: rule,
-    };
-  }
-  let target: ResolvedTarget;
-  try {
-    target = await resolveTarget(client, { ...args, scope: args.scope as ControlScope }, list, signal);
-  } catch (error) {
-    if (signal.aborted) throw error;
-    throw inputError(errorText(error));
-  }
-  const existing = list.rules.find(rule => rule.scope === target.scope && sameTarget(rule.target, target.target)) ?? null;
-  if (!target.targetName && existing?.targetName) target.targetName = existing.targetName;
-  return { target, existing };
+  checkRuleTarget(args);
 }
 
 /** The rule asked for, and the entries an unset found nothing to take out of. */
@@ -388,8 +277,7 @@ function categoryWarnings(
   after: RuleRow['categories'],
   list: RuleList,
 ): string[] {
-  if (target.scope === 'account') return [];
-  const account = list.rules.find(rule => rule.scope === 'account');
+  const account = accountRule(target, list);
   if (!account) return [];
   const whole = wholeWallet(list.workspace.kind);
   const warnings: string[] = [];
@@ -407,9 +295,7 @@ function categoryWarnings(
 
 /** When the wider rules could not be checked: the whole wallet's rule blocks this model by name. */
 function accountModelWarning(target: ResolvedTarget, id: string | undefined, name: string, list: RuleList): string[] {
-  if (target.scope === 'account' || !id) return [];
-  const account = list.rules.find(rule => rule.scope === 'account');
-  if (!account?.models.some(held => held.id === id && held.access === 'block')) return [];
+  if (!id || !accountRule(target, list)?.models.some(held => held.id === id && held.access === 'block')) return [];
   return [`The rule for ${wholeWallet(list.workspace.kind)} blocks ${name}, so allowing it here changes nothing until that rule allows it too.`];
 }
 
@@ -465,7 +351,7 @@ async function widerBlocks(
       const check = isPlainObject(body.check) ? body.check : {};
       found.set(key, toRuleDecisions(check.rules).filter(decision => decision.decides === 'block'
         && scopes.includes(decision.rule.scope)
-        && !(decision.rule.scope === target.scope && sameTarget(decision.rule.target, target.target))));
+        && !(decision.rule.scope === target.scope && sameId(decision.rule.target, target.target))));
     } catch (error) {
       if (signal.aborted) throw error;
       found.set(key, null);
@@ -579,33 +465,26 @@ function removeNextAction(rule: RuleRow) {
   };
 }
 
+/** How the texts and the structured results of this tool give a rule. */
+function shownRule({ labels, caller }: RuleList): ShownRule<RuleRow> {
+  return {
+    kind: 'model-access',
+    view: rule => ruleView(rule, labels, caller),
+    words: rule => ruleSummary(rule, labels, { quote: true, maxModels: 10 }),
+  };
+}
+
 async function changeRule(client: WiroClient, args: Args, list: RuleList, signal: AbortSignal) {
   const { workspace, caller, labels } = list;
   const dashboardUrl = controlsPageUrl('model-access', workspace);
-  const located = await locate(client, args, list, signal);
-  if (typeof located === 'string') throw inputError(`${located} get_controls lists the rules with their guids.`);
-  const { target, existing } = located;
+  const { target, existing } = await locateForSet(client, args, list, signal);
   const covers = () => targetText(target, workspace.kind);
   const { draft, notInRule } = draftOf(args, existing);
   const unsetNote = notInRule.length > 0
     ? [`${notInRule.map(name => quotedSpan(name)).join(', ')} ${notInRule.length === 1 ? 'is' : 'are'} not in the rule, so unset changes nothing there.`]
     : [];
 
-  const unchanged = (rule: RuleRow) => {
-    const message = `The rule for ${covers()} already reads: ${ruleSummary(rule, labels, { quote: true, maxModels: 10 })}. ${NOTHING_CHANGED}`;
-    return result({
-      action: args.action,
-      outcome: 'unchanged' satisfies Outcome,
-      workspace: { kind: workspace.kind, canManage: true },
-      target: targetView(target),
-      before: ruleView(rule, labels, caller),
-      after: ruleView(rule, labels, caller),
-      warnings: [],
-      notes: unsetNote,
-      message,
-      dashboardUrl,
-    }, ['## Nothing to change', '', message, ...bullets([], unsetNote)]);
-  };
+  const unchanged = (rule: RuleRow) => unchangedRule(shownRule(list), args.action, list, target, rule, unsetNote);
   if (draftMatches(draft, existing)) return unchanged(existing as RuleRow);
 
   if (!blocksSomething(draft)) {
@@ -626,7 +505,7 @@ async function changeRule(client: WiroClient, args: Args, list: RuleList, signal
       + `change nothing, since a narrower rule cannot open what a wider one blocks. ${hint} `
       + `${existing ? 'To lift the rule, remove it: nextAction shows that summary. ' : ''}${NOTHING_CHANGED}`;
     const nextAction = existing?.guid ? removeNextAction(existing) : undefined;
-    return result({
+    return changeResult({
       action: args.action,
       outcome: 'refused' satisfies Outcome,
       workspace: { kind: workspace.kind, canManage: true },
@@ -684,7 +563,7 @@ async function changeRule(client: WiroClient, args: Args, list: RuleList, signal
     const changedSinceSummary = state === 'changed';
     const lead = confirmLead(state, 'rule');
     const message = lead ?? `Change the rule for ${covers()} to: ${ruleSummary(after, labels)}? Nothing has changed yet.`;
-    return result({
+    return changeResult({
       action: args.action,
       outcome: 'preview' satisfies Outcome,
       workspace: { kind: workspace.kind, canManage: true },
@@ -726,7 +605,7 @@ async function changeRule(client: WiroClient, args: Args, list: RuleList, signal
   const rule = (isPlainObject(saved.rule) ? toRuleRow(saved.rule) : null) ?? after;
   const savedNotes = notes.filter(note => !unsetNote.includes(note));
   const message = `Saved the rule for ${covers()}: ${ruleSummary(rule, labels)}.`;
-  return result({
+  return changeResult({
     action: args.action,
     outcome: 'saved' satisfies Outcome,
     workspace: { kind: workspace.kind, canManage: true },
@@ -747,104 +626,12 @@ async function changeRule(client: WiroClient, args: Args, list: RuleList, signal
   ]);
 }
 
-/** The rule that still applies once one is removed: the whole wallet's. */
-function stillApplyNote(rule: RuleRow, list: RuleList): string | null {
-  if (rule.scope === 'account') return null;
-  const account = list.rules.find(candidate => candidate.scope === 'account');
-  return account
-    ? `The rule for ${wholeWallet(list.workspace.kind)} still applies: ${ruleSummary(account, list.labels, { quote: true, maxModels: 10 })}.`
-    : null;
-}
-
-async function removeRule(client: WiroClient, args: Args, list: RuleList, signal: AbortSignal) {
-  const { workspace, caller, labels } = list;
-  const dashboardUrl = controlsPageUrl('model-access', workspace);
-  const located = await locate(client, args, list, signal);
-  const nothing = (text: string) => result({
-    action: 'remove',
-    outcome: 'unchanged' satisfies Outcome,
-    workspace: { kind: workspace.kind, canManage: true },
-    ...(typeof located === 'string' ? {} : { target: targetView(located.target) }),
-    before: null,
-    after: null,
-    warnings: [],
-    notes: [],
-    message: text,
-    dashboardUrl,
-  }, ['## Nothing to remove', '', text]);
-  if (typeof located === 'string') return nothing(`${located} It may be removed already; get_controls lists the rules. ${NOTHING_CHANGED}`);
-  const rule = located.existing;
-  const covers = targetText(located.target, workspace.kind);
-  if (!rule) return nothing(`There is no rule for ${covers}, so there is nothing to remove. ${NOTHING_CHANGED}`);
-  if (!rule.guid) throw inputError('Wiro did not give this rule\'s guid, so it cannot be removed here. It can be removed on the Model Access page of the Wiro dashboard.');
-
-  const stillApply = stillApplyNote(rule, list);
-  const notes = [
-    ...(stillApply ? [stillApply] : []),
-    ...(rule.scope === 'agent' ? [AGENT_NOTE] : []),
-  ];
-  const version = versionOf(rule);
-  const id = summaryId(client, { tool: 'manage_model_access', action: 'remove', guid: rule.guid, version });
-  const state = confirmState(args, version, id);
-  if (state !== 'confirmed') {
-    const changedSinceSummary = state === 'changed';
-    const lead = confirmLead(state, 'rule');
-    const nextAction = {
-      tool: 'manage_model_access',
-      arguments: { action: 'remove', rule_guid: rule.guid, confirm: true, updated_at: version, summary_id: id },
-      reason: ASK_REASON,
-    };
-    const previewNotes = ['Once it is removed, models it blocked can run again, unless another rule blocks them.', ...notes];
-    const message = lead ?? `Remove the rule for ${covers}? Nothing has changed yet.`;
-    return result({
-      action: 'remove',
-      outcome: 'preview' satisfies Outcome,
-      workspace: { kind: workspace.kind, canManage: true },
-      target: targetView(located.target),
-      before: ruleView(rule, labels, caller),
-      after: null,
-      ...(changedSinceSummary ? { changedSinceSummary: true } : {}),
-      warnings: [],
-      notes: previewNotes,
-      message,
-      dashboardUrl,
-      nextAction,
-    }, [
-      changedSinceSummary ? '## The rule changed since the summary (nothing removed)' : '## Remove a Model Access rule? (nothing changed yet)',
-      '',
-      ...(lead ? [lead, ''] : []),
-      `**Rule for:** ${covers}`,
-      `**It reads:** ${ruleSummary(rule, labels, { quote: true, maxModels: 10 })}`,
-      ...bullets([], previewNotes),
-      '',
-      'Nothing has changed yet. Show this to the user and wait for a clear yes.',
-      ...nextLine(nextAction),
-    ]);
-  }
-
-  try {
-    requireApiSuccess(await client.post<ApiEnvelope>('/ModelAccess/Remove', { guid: rule.guid }, signal), 'The rule could not be removed.');
-  } catch (error) {
-    if (signal.aborted) throw error;
-    if (error instanceof ApiResultError && /rule not found in this workspace/i.test(error.message)) {
-      return nothing(`The rule for ${covers} is not there any more: it was removed already. ${NOTHING_CHANGED}`);
-    }
-    throw changeFailure(error, 'model-access', REMOVE_UNKNOWN, workspace);
-  }
-  const removedNotes = ['Models it blocked can run again from now on, unless another rule blocks them.', ...notes];
-  const message = `Removed the rule for ${covers}.`;
-  return result({
-    action: 'remove',
-    outcome: 'removed' satisfies Outcome,
-    workspace: { kind: workspace.kind, canManage: true },
-    target: targetView(located.target),
-    before: ruleView(rule, labels, caller),
-    after: null,
-    warnings: [],
-    notes: removedNotes,
-    message,
-    dashboardUrl,
-  }, ['## Model Access rule removed', '', message, ...bullets([], removedNotes)]);
+function removal(rule: RuleRow): Removal {
+  return {
+    before: 'Once it is removed, models it blocked can run again, unless another rule blocks them.',
+    after: 'Models it blocked can run again from now on, unless another rule blocks them.',
+    notes: rule.scope === 'agent' ? [AGENT_NOTE] : [],
+  };
 }
 
 export function registerManageModelAccess(server: McpServer, client: WiroClient): void {
@@ -867,12 +654,8 @@ export function registerManageModelAccess(server: McpServer, client: WiroClient)
           .describe('update merges the entries given into the rule, replace writes the whole rule from the entries given, remove deletes the rule.'),
         scope: z.enum(CONTROL_SCOPES).optional()
           .describe('Whose runs the rule covers: account (the whole wallet), member (one team member), project (one API key), surface (one way in) or agent (one deployed agent). Needed unless rule_guid names the rule.'),
-        member: z.string().trim().min(1).max(320).optional()
-          .describe('Scope member, teams only: the member, by e-mail or user id.'),
-        project: z.string().trim().min(1).max(200).optional()
-          .describe('Scope project: the API key\'s project, by id or exact name. Left out, this connection\'s own key.'),
-        surface: z.enum(SURFACES).optional()
-          .describe('Scope surface: web (the dashboard), api (an API key), mcp (this server, hosted at mcp.wiro.ai or run yourself), llm-gateway, extension, apps (Wiro\'s own apps), agent (deployed agents\' own runs), studio (messages to Studio and the models it runs), workflow-agent (messages to the Workflow Agent) or workflow (workflow runs and their steps, unless an agent, Studio or the Workflow Agent started them).'),
+        ...TARGET_ARGUMENTS,
+        surface: z.enum(SURFACES).optional().describe(EVERY_SURFACE),
         agent: z.string().trim().min(1).max(200).optional()
           .describe('Scope agent: the deployed agent, by name or guid. Its rule also covers the chat model it answers with and its built-in voice (voice notes and voice replies, which count as Audio & Speech).'),
         everything_else: z.enum(['allow', 'block']).optional()
@@ -887,13 +670,7 @@ export function registerManageModelAccess(server: McpServer, client: WiroClient)
           access: z.enum(['allow', 'block', 'unset']),
         })).max(MAX_MODELS_PER_CALL).optional()
           .describe(`Single models, up to ${MAX_MODELS_PER_CALL} a call (a rule holds up to ${MAX_RULE_MODELS}). unset, with update only, takes the entry out.`),
-        rule_guid: z.string().trim().min(1).max(64).optional()
-          .describe('The rule\'s guid from get_controls, in place of scope and its target.'),
-        confirm: z.boolean().default(false)
-          .describe('Set true only by repeating the change summary\'s nextAction, after the user approved that summary.'),
-        updated_at: z.number().int().min(0).optional()
-          .describe('From the change summary\'s nextAction: the version of the rule the user saw. Never set it yourself.'),
-        summary_id: summaryIdSchema,
+        ...CONFIRM_ARGUMENTS,
       }),
       outputSchema,
       annotations: {
@@ -907,23 +684,9 @@ export function registerManageModelAccess(server: McpServer, client: WiroClient)
     async (args, extra) => {
       try {
         checkArguments(args);
-        let list: RuleList;
-        try {
-          list = await readRuleList(client, extra.signal);
-        } catch (error) {
-          if (extra.signal.aborted) throw error;
-          // A key that may not even read the rules may not change them.
-          const refusal = keyAccessRefusal(error);
-          if (refusal) return refusedResult(args.action, { kind: 'unknown' }, refusal.level);
-          throw readFailure('The Model Access rules', error);
-        }
-        // Wiro says whether it would take a change from this connection: a member, or a Run Access key, gets the refusal here.
-        if (list.workspace.canManage === false) return refusedResult(args.action, list.workspace, list.caller?.keyAccess);
-        // List's caller came in the same Wiro API release as Preview: without it there is no change summary, so no change.
-        if (!list.caller) throw new Error(previewMissingText('model-access', list.workspace));
-        return args.action === 'remove'
-          ? await removeRule(client, args, list, extra.signal)
-          : await changeRule(client, args, list, extra.signal);
+        return await withRules('model-access', args.action, () => readRuleList(client, extra.signal), list => (args.action === 'remove'
+          ? removeRule(client, shownRule(list), args, list, removal, extra.signal)
+          : changeRule(client, args, list, extra.signal)), extra.signal);
       } catch (error) {
         return errorResult(error);
       }

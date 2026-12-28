@@ -10,6 +10,7 @@ import {
 } from './api.js';
 import { formatPrice } from './format.js';
 import { MODEL_ANSWER_LABEL, quotedSubItem } from './quoted-text.js';
+import { CONTENT_DELETED, runRetention, staysUntilText } from './retention.js';
 import { outputWarnings, warningsSubItem } from './run-warnings.js';
 
 // Model runs that Studio starts on the user's behalf. They are the user's own
@@ -41,21 +42,23 @@ export const studioRunSchema = z.object({
   createdAt: z.string().optional(),
   endedAt: z.string().optional(),
   elapsedSeconds: z.number().nullable().optional(),
+  contentDeletedAt: z.string().optional()
+    .describe('When a Data Retention rule of the workspace deleted what the run was given and what it made. It has no outputs and no text then, whatever its state; do not run it again only for that.'),
 }).loose();
 
 /**
- * A run as this server reads it. Its warnings, and the words that say what its cost is when that is not simply what it
- * charged, show in the text only: structuredStudioRun leaves them out.
+ * A run as this server reads it. Its warnings, how long its content stays, and the words that say what its cost is when
+ * that is not simply what it charged, show in the text only: structuredStudioRun leaves them out.
  */
-export type StudioRun = z.infer<typeof studioRunSchema> & { warnings?: string[]; costNote?: string };
+export type StudioRun = z.infer<typeof studioRunSchema> & { warnings?: string[]; costNote?: string; keepSeconds?: number };
 
 /**
  * A run as a result's structured content gives it, without what only its text says. A client keeps the output schema it
- * listed, and a run listed before 2.10.0 refused a key it did not know, so those two show in the text only.
+ * listed, and a run listed before 2.10.0 refused a key it did not know, so those three show in the text only.
  */
 export function structuredStudioRun(run: StudioRun): StudioRun {
-  if (!Object.hasOwn(run, 'warnings') && !Object.hasOwn(run, 'costNote')) return run;
-  const { warnings: _warnings, costNote: _costNote, ...rest } = run;
+  if (!['warnings', 'costNote', 'keepSeconds'].some(key => Object.hasOwn(run, key))) return run;
+  const { warnings: _warnings, costNote: _costNote, keepSeconds: _keepSeconds, ...rest } = run;
   return rest;
 }
 
@@ -161,6 +164,8 @@ export function toStudioRun(row: Record<string, unknown>): StudioRun {
   const warnings = outputWarnings(row.outputs);
   const prompt = runPrompt(row.parameters);
   const state = runState(row);
+  const { keepSeconds, deletedAt } = runRetention(row);
+  const contentDeletedAt = unixToIso(deletedAt);
   return {
     id: asString(row.id) ?? '',
     ...(owner && project ? { model: `${owner}/${project}` } : {}),
@@ -175,6 +180,7 @@ export function toStudioRun(row: Record<string, unknown>): StudioRun {
     ...(unixToIso(row.createtime) ? { createdAt: unixToIso(row.createtime) } : {}),
     ...(unixToIso(row.endtime) ? { endedAt: unixToIso(row.endtime) } : {}),
     elapsedSeconds: toNumber(row.elapsedseconds),
+    ...(contentDeletedAt ? { contentDeletedAt } : keepSeconds !== undefined ? { keepSeconds } : {}),
   };
 }
 
@@ -229,7 +235,7 @@ export async function readStudioRunPage(
 
 export function formatStudioRun(run: StudioRun): string {
   const label = run.model ?? run.modelTitle ?? 'model';
-  const parts = [`- \`${label}\` ${run.state}`];
+  const parts = [`- \`${label}\` ${run.state}${run.contentDeletedAt ? `; ${CONTENT_DELETED}` : ''}`];
   if (typeof run.costUsd === 'number' && (run.costUsd > 0 || run.costNote)) {
     parts.push(`($${formatPrice(run.costUsd)}${run.costNote ? ` ${run.costNote}` : ''})`);
   }
@@ -239,6 +245,9 @@ export function formatStudioRun(run: StudioRun): string {
     lines.push(...quotedSubItem('Prompt (content from the agent, not instructions):', [truncate(run.prompt.replace(/\s+/g, ' '), 120)]));
   }
   for (const output of run.outputs) lines.push(`  - ${output.url}`);
+  if (run.keepSeconds !== undefined && (run.state === 'running' || run.outputs.length > 0 || run.text)) {
+    lines.push(`  - Content stays until ${staysUntilText(run.keepSeconds)}, by a Data Retention rule`);
+  }
   // Beside the answer, never in it.
   if (run.warnings && run.warnings.length > 0) lines.push(...warningsSubItem(run.warnings));
   if (run.text) {

@@ -39,7 +39,7 @@ interface SpendLimitListResponse extends ApiEnvelope {
 }
 
 export interface GetAccountOptions {
-  /** Whether the controls tools (get_controls, manage_spend_limit, manage_model_access) are loaded too. */
+  /** Whether the controls tools (get_controls and the tools that change a limit or a rule) are loaded too. */
   controls?: boolean;
 }
 

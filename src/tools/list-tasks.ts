@@ -2,6 +2,7 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import type { WiroClient } from '../client.js';
 import { formatTaskList } from '../utils/format.js';
+import { runRetention } from '../utils/retention.js';
 import { toStructuredTaskResult } from '../utils/structured.js';
 import { strictInput, TASK_STATUS_WORDS, taskListOutputSchema } from './schemas.js';
 
@@ -18,7 +19,8 @@ export function registerListTasks(server: McpServer, client: WiroClient): void {
         + 'runs, which it ran on its own account, are only in list_studio_results. Steps of workflow runs are '
         + 'not listed: list_workflow_runs has those. Called by a deployed agent through its Wiro AI Models '
         + 'connector, it lists only that agent\'s own tasks, and get_task, cancel_task and kill_task answer any '
-        + `other task as not found. ${TASK_STATUS_WORDS}`,
+        + 'other task as not found. A task whose content a Data Retention rule deleted says so in its status: it has '
+        + `nothing left to read, and is not run again for that. ${TASK_STATUS_WORDS}`,
       inputSchema: strictInput({
         start: z.number().int().min(0).default(0)
           .describe('Pagination offset (default 0).'),
@@ -55,7 +57,8 @@ export function registerListTasks(server: McpServer, client: WiroClient): void {
         const nextStart = start + tasks.length < total
           ? start + tasks.length
           : null;
-        const firstTask = tasks[0];
+        // The newest task that still has a result to read.
+        const firstTask = tasks.find(task => runRetention(task).deletedAt === undefined);
         const structuredTasks = tasks.map(task => {
           const structured = toStructuredTaskResult(task);
           return {

@@ -23,7 +23,7 @@ import {
   toPendingTaskResult,
   toStructuredTaskResult,
 } from '../utils/structured.js';
-import { strictInput, TASK_STATUS_WORDS, taskResultOutputSchema } from './schemas.js';
+import { strictInput, TASK_RETENTION_WORDS, TASK_STATUS_WORDS, taskResultOutputSchema } from './schemas.js';
 
 export function registerWaitForTask(server: McpServer, client: WiroClient): void {
   server.registerTool(
@@ -36,7 +36,7 @@ export function registerWaitForTask(server: McpServer, client: WiroClient): void
         + 'completed tool-call turn may return a `run_model` continuation '
         + 'template after its calls have been executed. '
         + 'When it completes, present every returned media resource in the '
-        + `user-facing response instead of reporting only task metadata. ${TASK_STATUS_WORDS}`,
+        + `user-facing response instead of reporting only task metadata. ${TASK_STATUS_WORDS} ${TASK_RETENTION_WORDS}`,
       inputSchema: strictInput({
         tasktoken: z.string().optional().describe('The task token returned from run_model.'),
         taskid: z.string().optional().describe('The task ID (alternative to tasktoken).'),
@@ -141,6 +141,7 @@ export function registerWaitForTask(server: McpServer, client: WiroClient): void
                 taskid: taskid || lastTask?.id,
                 tasktoken: tasktoken || lastTask?.socketaccesstoken,
                 status: lastTask?.status,
+                task: lastTask,
                 timeoutSeconds: timeout_seconds,
               }),
             }],

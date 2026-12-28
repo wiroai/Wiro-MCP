@@ -40,6 +40,8 @@ export interface RunModelResult {
   piiadded?: Array<{ placeholder: string; kind: string; value: string }>;
   /** At client and live: the name each placeholder of the request's piinew got. */
   piinames?: Record<string, string>;
+  /** As a task's keepseconds, where the answer to the run request says it. */
+  keepseconds?: number | string | null;
 }
 
 export type TaskFinishReason =
@@ -137,6 +139,10 @@ export interface Task {
   /** The level a task's run took PII Protection at ("ai", "client" or "live"; true on a task stored before the level
    * was kept): its turn is continued with it again. */
   piiprotection?: boolean | 'ai' | 'client' | 'live';
+  /** How long the run's content is kept after it ends, in seconds, when a Data Retention rule covers it; 0 is right away. */
+  keepseconds?: number | string | null;
+  /** When a Data Retention rule deleted the run's content (Unix seconds): its parameters, answer and outputs are empty then. */
+  erasetime?: number | string | null;
 }
 
 export interface TaskDetailResponse {

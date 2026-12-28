@@ -557,6 +557,8 @@ test('upload_file says an archive stored as a folder has no link and must not be
     list: [{ id: 'enc-folder', name: 'archive-3141', contenttype: 'folder', size: '0', addedtime: '1761900000', filecount: '3' }],
   };
   await withClient({ uploadFile: async () => folder }, async client => {
+    const { tools } = await client.listTools();
+    assert.match(tools.find(tool => tool.name === 'upload_file').description, /Under a Data Retention rule the file is deleted with the last run that used it/);
     const result = await client.callTool({ name: 'upload_file', arguments: { url: 'https://files.example.com/archive.zip' } });
     assert.equal(result.isError, true);
     assert.match(result.content[0].text, /unpacked into the folder "archive-3141" in your Wiro files, so there is no single link for it\. Do not upload it again\./);
@@ -660,7 +662,8 @@ const EXPECTED_TOOLS = [
   'set_agent_connector_permissions', 'manage_agent_custom_skill', 'list_projects',
   'bind_agent_project',
   // Controls
-  'get_controls', 'check_model_access', 'manage_spend_limit', 'manage_model_access',
+  'get_controls', 'check_model_access', 'manage_spend_limit', 'manage_model_access', 'manage_data_retention',
+  'manage_pii_protection',
 ];
 
 test('wrapTool sees every tool with its annotations and can answer in its place', async () => {
@@ -746,7 +749,8 @@ test('tool annotations follow the MCP meaning of each hint', async () => {
   const repeatable = new Set([
     'answer_agent_approval', 'apply_agent_skills', 'bind_agent_project', 'cancel_agent_message', 'cancel_task',
     'delete_agent', 'delete_agent_session', 'delete_workflow', 'disconnect_agent_connector', 'kill_task',
-    'manage_model_access', 'manage_spend_limit', 'set_agent_connector_accounts', 'set_agent_connector_permissions',
+    'manage_data_retention', 'manage_model_access', 'manage_pii_protection', 'manage_spend_limit',
+    'set_agent_connector_accounts', 'set_agent_connector_permissions',
   ]);
   await withClient({}, async client => {
     const { tools } = await client.listTools();
@@ -782,6 +786,8 @@ test('tool annotations follow the MCP meaning of each hint', async () => {
     // A change can lift or lower a cap or a rule; asking for the same values again changes nothing.
     assert.deepEqual(hints('manage_spend_limit'), [true, true]);
     assert.deepEqual(hints('manage_model_access'), [true, true]);
+    assert.deepEqual(hints('manage_data_retention'), [true, true]);
+    assert.deepEqual(hints('manage_pii_protection'), [true, true]);
     // An approval lets an action run on an outside service, and a permission change reaches the running agent; an
     // answered card is not answered again, and the same permissions set again change nothing.
     assert.deepEqual(hints('answer_agent_approval'), [true, true]);

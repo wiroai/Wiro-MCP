@@ -11,6 +11,7 @@ import {
 } from '../utils/api.js';
 import { formatPrice } from '../utils/format.js';
 import { quotedSpan } from '../utils/quoted-text.js';
+import { CONTENT_DELETED, NO_RERUN_LISTED, runRetention, staysUntilText } from '../utils/retention.js';
 import { nextActionSchema, strictInput } from './schemas.js';
 
 interface RunHistoryResponse extends ApiEnvelope {
@@ -18,6 +19,8 @@ interface RunHistoryResponse extends ApiEnvelope {
   total?: number | string;
 }
 
+// Loose: a client that lists this version takes a key a later version adds to a row. A client that listed an earlier
+// one refuses such a key, so what a Data Retention rule does to a run shows in the text only.
 const runRowSchema = z.object({
   workflowtoken: z.string(),
   workflowSlug: z.string().optional(),
@@ -31,7 +34,7 @@ const runRowSchema = z.object({
   elapsedSeconds: z.number().optional(),
   failedSteps: z.number().optional(),
   team: z.string().optional(),
-});
+}).loose();
 
 function msToIso(value: unknown): string | undefined {
   const ms = toNumber(value);
@@ -52,7 +55,8 @@ export function registerListWorkflowRuns(server: McpServer, client: WiroClient):
       description: 'List past and current workflow runs in the API key\'s workspace, newest '
         + 'first, including runs started on wiro.ai. Use a returned run token with '
         + 'wait_for_workflow_run (wait_seconds 0) to read its outputs, or with '
-        + 'resume_workflow_run when `canResume` is true.',
+        + 'resume_workflow_run when `canResume` is true. A run whose content a Data Retention rule deleted '
+        + 'says so: it has no outputs left to read and cannot be resumed.',
       inputSchema: strictInput({
         status: z.enum(['running', 'completed', 'failed', 'cancelled', 'stopped']).optional()
           .describe('Only runs with this status.'),
@@ -84,12 +88,15 @@ export function registerListWorkflowRuns(server: McpServer, client: WiroClient):
           'Could not list workflow runs.',
         );
 
-        const runs = (result.workflowruns ?? []).map(row => ({
+        const rows = result.workflowruns ?? [];
+        const retentions = rows.map(runRetention);
+        const deleted = (index: number): boolean => retentions[index].deletedAt !== undefined;
+        const runs = rows.map((row, index) => ({
           workflowtoken: asString(row.workflowtoken) ?? '',
           ...(asString(row.workflowslug) ? { workflowSlug: asString(row.workflowslug) } : {}),
           workflowTitle: asString(row.workflowtitle) ?? null,
           status: asString(row.status) ?? 'running',
-          canResume: row.canresume === true,
+          canResume: row.canresume === true && !deleted(index),
           ...(row.totalcost !== undefined ? { listPriceUsd: toNumber(row.totalcost) } : {}),
           ...(row.chargedcost !== undefined ? { chargedUsd: toNumber(row.chargedcost) } : {}),
           ...(msToIso(row.startedAt) ? { startedAt: msToIso(row.startedAt) } : {}),
@@ -103,15 +110,21 @@ export function registerListWorkflowRuns(server: McpServer, client: WiroClient):
 
         const lines = [`## Workflow runs (${total} total)`, ''];
         if (runs.length === 0) lines.push('No runs found.');
-        for (const run of runs) {
+        for (const [index, run] of runs.entries()) {
           const name = run.workflowTitle ?? run.workflowSlug;
+          const { keepSeconds } = retentions[index];
           lines.push(`- ${name ? quotedSpan(name) : 'Workflow'}: ${run.status}${runCostText(run)}`
             + `${run.startedAt ? `, started ${run.startedAt}` : ''} (token \`${run.workflowtoken}\`)`
-            + `${run.canResume ? ', can be resumed' : ''}`);
+            + `${run.canResume ? ', can be resumed' : ''}`
+            + (deleted(index)
+              ? `; ${CONTENT_DELETED}`
+              : keepSeconds !== undefined ? `; its outputs stay until ${staysUntilText(keepSeconds)}` : ''));
         }
+        if (retentions.some(retention => retention.deletedAt !== undefined)) lines.push('', NO_RERUN_LISTED);
         if (nextStart !== null) lines.push('', `More results: call again with start=${nextStart}.`);
 
-        const first = runs[0];
+        // The newest run that still has outputs to read.
+        const first = runs.find((_run, index) => !deleted(index));
         return {
           content: [{ type: 'text' as const, text: lines.join('\n') }],
           structuredContent: {

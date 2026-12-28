@@ -62,7 +62,9 @@ import { registerBindAgentProject } from './bind-agent-project.js';
 import { registerGetControls } from './get-controls.js';
 import { registerCheckModelAccess } from './check-model-access.js';
 import { registerManageSpendLimit } from './manage-spend-limit.js';
+import { registerManageDataRetention } from './manage-data-retention.js';
 import { registerManageModelAccess } from './manage-model-access.js';
+import { registerManagePiiProtection } from './manage-pii-protection.js';
 
 // The `_meta` key a program sends to get the price rows from get_model_schema, and finds them under.
 export { PRICE_LIST_META_KEY } from './get-model-schema.js';
@@ -209,13 +211,15 @@ export function registerTools(
     registerBindAgentProject(server, client);
   }
 
-  // Spend Limits and Model Access of the connected workspace. A group of its own, so a server that loads only some
-  // groups leaves out tools that change the connected workspace's own controls.
+  // Spend Limits, Model Access, Data Retention and PII Protection of the connected workspace. A group of its own, so a
+  // server that loads only some groups leaves out tools that change the connected workspace's own controls.
   if (enabled.has('controls')) {
     registerGetControls(server, client);
     registerCheckModelAccess(server, client);
     registerManageSpendLimit(server, client);
     registerManageModelAccess(server, client);
+    registerManageDataRetention(server, client);
+    registerManagePiiProtection(server, client);
   }
 }
 
@@ -281,4 +285,6 @@ export {
   registerCheckModelAccess,
   registerManageSpendLimit,
   registerManageModelAccess,
+  registerManageDataRetention,
+  registerManagePiiProtection,
 };

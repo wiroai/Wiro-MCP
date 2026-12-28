@@ -12,7 +12,9 @@ export function registerUploadFile(server: McpServer, client: WiroClient): void 
       title: 'Upload a file to Wiro',
       description: 'Copy a file from a public http(s) URL to Wiro, up to about 100 MB, '
         + 'and get a Wiro link back. Model file fields take public URLs directly, so use '
-        + 'this only when the same file feeds several runs. Single files only, not .zip '
+        + 'this only when the same file feeds several runs. Under a Data Retention rule the '
+        + 'file is deleted with the last run that used it, at the earliest 15 minutes after '
+        + 'that run: upload it again for a later one. Single files only, not .zip '
         + 'archives. A file that is only attached in the chat has no URL: ask the user for '
         + 'a public link.',
       inputSchema: strictInput({

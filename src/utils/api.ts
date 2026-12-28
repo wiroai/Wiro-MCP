@@ -90,12 +90,18 @@ export const SPEND_LIMITS_URL = 'https://wiro.ai/panel/controls/spend-limits';
 /** The Model Access page of the Wiro dashboard. */
 export const MODEL_ACCESS_URL = 'https://wiro.ai/panel/controls/model-access';
 
+/** The Data Retention page of the Wiro dashboard. */
+export const DATA_RETENTION_URL = 'https://wiro.ai/panel/controls/data-retention';
+
+/** The PII Protection page of the Wiro dashboard. */
+export const PII_PROTECTION_URL = 'https://wiro.ai/panel/controls/pii-protection';
+
 /** Wiro's code for a spend limit that refused work: the wallet's, a team member's, a department's, an API key's, a surface's or an agent's. */
 export const SPEND_LIMIT_CODE = 93;
 
 /**
  * What a tool that adds a refusal note knows about the server it runs in. The controls tools (get_controls,
- * check_model_access, manage_spend_limit, manage_model_access) are a group of their own that a server may leave
+ * check_model_access and the tools that change a limit or a rule) are a group of their own that a server may leave
  * out, so a note names them only when they are loaded, and points to the dashboard otherwise.
  */
 export interface RefusalNoteOptions {

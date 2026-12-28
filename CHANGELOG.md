@@ -3,6 +3,37 @@
 Notable changes to `@wiro-ai/wiro-mcp`. Releases before 2.0.0 are described on the
 [GitHub Releases](https://github.com/wiroai/Wiro-MCP/releases) page.
 
+## 2.14.0 (2026-12-29)
+
+### Added
+
+- Data Retention rules. `manage_data_retention` sets how long Wiro keeps what a run was given and what it made after the
+  run ends, for the whole wallet, one team member, one API key, one way in or one agent, and removes such a rule.
+  - The change summary gives the time in words, the rule it replaces, how many earlier runs the rule covers, what goes
+    and what stays, and `confirm: true` saves exactly that.
+  - `earlier` also deletes the content of runs that finished before the change. It is off unless the user asks for it, and
+    the summary says that this content cannot be brought back.
+  - The summary warns when results are there for only a short time, when the whole wallet's rule already deletes the same
+    content sooner, when narrower rules keep it longer, and which records the rule deletes by their own age every night,
+    with how many go the first night.
+- PII Protection rules. `manage_pii_protection` makes every text model run of the whole wallet, one team member, one API
+  key or one way in hide personal data from the model, whatever the run itself asks for, and removes such a rule.
+- `get_controls` lists the rules of both kinds, in `dataRetentionRules` and `piiProtectionRules`. When they cannot be
+  read, one line says so and the rest of the answer stands.
+- The `controls` playbook explains both kinds and has recipes for them.
+
+### Changed
+
+- A finished run whose content a Data Retention rule deleted says so, so that an assistant never reads "completed" with
+  nothing in it as a failure and pays for the run again. `run_model`, `get_task`, `wait_for_task`, `list_tasks`,
+  `wait_for_workflow_run`, `list_workflow_runs` and `list_studio_results` all say it, and none of them offers to open or
+  resume such a run.
+- A run that such a rule covers says how long its content stays, so that its files and its answer are saved in time. The
+  task tools also give it as `dataRetention` in the structured result. A turn that ended with tool calls also says how
+  long Wiro waits for the next one. A run that no rule covers reads as before.
+- `upload_file` says that under such a rule an uploaded file is deleted with the last run that used it.
+- The objects a workflow run and the rows of `list_workflow_runs` come in take keys a later version adds.
+
 ## 2.13.0 (2026-12-28)
 
 ### Added

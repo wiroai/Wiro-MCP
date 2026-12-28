@@ -20,7 +20,7 @@ const ARGUMENT_ALIASES: Record<string, string[]> = {
   workflowtoken: ['token', 'runtoken', 'run'],
   breakpoint_node_id: ['breakpoint', 'breakpointnode', 'stopafter'],
   project_id: ['project', 'id'],
-  // Spend Limits and Model Access.
+  // Controls: Spend Limits, Model Access, Data Retention and PII Protection.
   amount_usd: ['amount', 'usd', 'cap', 'limit', 'spendlimit', 'limitusd', 'max', 'maxusd', 'budget'],
   alert_percent: ['alert', 'alertpct', 'alertpercentage', 'threshold', 'alertthreshold', 'alertat'],
   member: ['email', 'useruuid', 'user', 'uuid', 'userid', 'memberid', 'memberemail', 'memberuuid'],
@@ -37,6 +37,8 @@ const ARGUMENT_ALIASES: Record<string, string[]> = {
   everything_else: ['access', 'default', 'defaultaccess', 'others', 'rest', 'fallback'],
   categories: ['category', 'families'],
   models: ['model', 'modellist'],
+  keep_seconds: ['seconds', 'keep', 'keepfor', 'keepdays', 'retention', 'retentionseconds', 'retentiondays', 'ttl', 'duration', 'time', 'days', 'hours', 'minutes', 'deleteafter'],
+  earlier: ['earlierruns', 'past', 'pastruns', 'existing', 'existingruns', 'old', 'oldruns', 'includeearlier', 'retroactive'],
   updated_at: ['version'],
   summary_id: ['summaryid', 'digest', 'confirmdigest', 'summarydigest', 'changeid'],
   usage: ['spending', 'breakdown'],
@@ -120,6 +122,11 @@ export const nextActionSchema = z.object({
  */
 export const TASK_STATUS_WORDS = 'Tell a person a task\'s status as its Status line or `task.statusText` says it, '
   + 'never the `task.status` code.';
+
+/** For the tools that return a task's result: what to do when a Data Retention rule of the workspace covers the run. */
+export const TASK_RETENTION_WORDS = 'When the result says that a Data Retention rule deletes the run\'s content, save what '
+  + 'the user needs before its time is up. When it says the content was deleted, tell the user so and do not run it again '
+  + 'for that.';
 
 export const taskReferenceSchema = z.object({
   id: z.string().optional(),
@@ -242,6 +249,14 @@ export const taskResultOutputSchema = z.object({
   nextAction: nextActionSchema.optional(),
   reused: z.boolean().optional()
     .describe('True when run_model continued the task of an identical earlier call whose answer did not reach the client, instead of starting and billing a new task.'),
+  dataRetention: z.object({
+    keepSeconds: z.number().int().nonnegative().optional()
+      .describe('How long the run\'s answer and files are kept after it ends, in seconds; 0 is right away.'),
+    contentDeletedAt: z.string().optional()
+      .describe('When they were deleted. The result has no answer and no outputs then, whatever its state, and nothing brings them back.'),
+    note: z.string(),
+  }).loose().optional()
+    .describe('Only on a run that a Data Retention rule of the workspace covers. Save what the user needs before its time is up, and do not run it again only because its content is gone.'),
 }).loose();
 
 const taskListItemOutputSchema = taskOutputSchema.omit({
