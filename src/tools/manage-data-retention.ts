@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { WiroClient } from '../client.js';
 import { errorResult, isPlainObject, requireApiSuccess, toNumber, type ApiEnvelope } from '../utils/api.js';
 import {
+  capitalized,
   CONTROL_SCOPES,
   previewFailure,
   previewMissingText,
@@ -265,11 +266,15 @@ async function setRule(client: WiroClient, args: Args, list: RetentionList, sign
   }), signal);
 }
 
-function removal(): Removal {
+/** What a removal means for the runs, and for the records the rule decides about besides them. */
+function removal(rule: RetentionRule, workspace: ControlsWorkspace['kind']): Removal {
   return {
     before: 'Once it is removed, new runs keep their content as usual, and so do runs that still wait for their time, unless another rule covers them.',
     after: 'New runs keep their content as usual from now on, and so do runs that still waited for their time, unless another rule covers them.',
-    notes: ['Content that is deleted already cannot be brought back.'],
+    notes: [
+      ...recordsOf(rule, workspace).map(({ what }) => `${capitalized(what)} stay as usual too, unless another rule covers them.`),
+      'Content that is deleted already cannot be brought back.',
+    ],
   };
 }
 
@@ -316,7 +321,7 @@ export function registerManageDataRetention(server: McpServer, client: WiroClien
       try {
         checkArguments(args);
         return await withRules('data-retention', args.action, () => readRetentionList(client, extra.signal), list => (args.action === 'remove'
-          ? removeRule(client, shownRule(list), args, list, removal, extra.signal)
+          ? removeRule(client, shownRule(list), args, list, rule => removal(rule, list.workspace.kind), extra.signal)
           : setRule(client, args, list, extra.signal)), extra.signal);
       } catch (error) {
         return errorResult(error);

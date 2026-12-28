@@ -73,6 +73,9 @@ export function realKeepSeconds(rule: RuleTarget & { keepSeconds: number }, agen
   return onlyAgentRuns(rule) ? Math.max(rule.keepSeconds, agentKeepSeconds) : rule.keepSeconds;
 }
 
+/** How far an agent's activity log goes back, with a rule or without one. */
+const LOG_DAYS = 180;
+
 /** Records that belong to no run. They go by their own age, every night, in whole days, and never under `leastDays`. */
 const RECORDS = [
   {
@@ -81,7 +84,8 @@ const RECORDS = [
     covers: (rule: RuleTarget) => rule.scope === 'account' || rule.scope === 'agent' || (rule.scope === 'surface' && rule.target === 'agent'),
     teamOnly: false,
     leastDays: 30,
-    what: (rule: RuleTarget) => (rule.scope === 'agent' ? 'the agent\'s chats and activity log' : 'agents\' chats and activity log'),
+    // A longer time than the log's own is about the chats alone.
+    what: (rule: RuleTarget, days: number) => `${rule.scope === 'agent' ? 'the agent\'s' : 'agents\''} chats${days <= LOG_DAYS ? ' and activity log' : ''}`,
   },
   {
     kind: 'team',
@@ -102,7 +106,10 @@ export function recordsOf(
 ): Array<{ kind: RecordKind; what: string; days: number }> {
   return RECORDS
     .filter(records => records.covers(rule) && (!records.teamOnly || workspace === 'team'))
-    .map(records => ({ kind: records.kind, what: records.what(rule), days: Math.max(records.leastDays, Math.ceil(rule.keepSeconds / DAY)) }));
+    .map(records => {
+      const days = Math.max(records.leastDays, Math.ceil(rule.keepSeconds / DAY));
+      return { kind: records.kind, what: records.what(rule, days), days };
+    });
 }
 
 /** A Data Retention rule in plain words: "content is deleted 5 minutes after a run ends", and the records that go with it. */

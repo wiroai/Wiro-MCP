@@ -427,8 +427,10 @@ My Files, with the last run that used them. The run itself stays, with its model
 and price, and so do uploaded files that no run ever used, saved workflows and their files,
 training runs and the models they made, and what you published. Every rule that applies to a
 run counts, and the shortest time wins. Agents, Studio and the Workflow Agent keep the content
-of their runs at least 3 days, so that they can finish their work. A model's provider keeps
-its own copy by its own rules.
+of their runs at least 3 days, so that they can finish their work. A rule for the whole wallet
+also deletes older records every night: the chats and activity log of deployed agents, never
+sooner than after 30 days, and in a team its Wiro Enterprise records, never sooner than after
+7 days. A model's provider keeps its own copy by its own rules.
 
 A PII Protection rule makes every text model run it covers hide personal data from the model,
 as `pii_protection` `"ai"` does, whatever the run itself asks for: the runs of the whole

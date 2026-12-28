@@ -330,6 +330,16 @@ test('the summary counts the records that the first night takes', async () => {
   ]);
 });
 
+test('a rule of more than 180 days says nothing of an agent\'s activity log, which never goes back further', async () => {
+  const set = days => call({ '/DataRetention/List': list([]), '/DataRetention/Preview': preview(null, 0) }, { action: 'set', scope: 'account', keep_seconds: days * DAY });
+  const half = await set(180);
+  assert.ok(half.lines.includes('**After:** content is deleted 180 days after a run ends; agents\' chats and activity log after 180 days; the team\'s Wiro Enterprise records after 180 days'), half.text);
+  const year = await set(365);
+  assert.ok(year.lines.includes('**After:** content is deleted 1 year after a run ends; agents\' chats after 365 days; the team\'s Wiro Enterprise records after 365 days'), year.text);
+  assert.ok(year.data.warnings.includes('Every night the rule also deletes agents\' chats from more than 365 days ago, from before this change too. That cannot be undone.'), year.text);
+  assert.doesNotMatch(year.text, /activity log/);
+});
+
 test('asking for the time a rule already has changes nothing, unless earlier runs are to go as well', async () => {
   const same = await call({ '/DataRetention/List': list([ACCOUNT]) }, { action: 'set', scope: 'account', keep_seconds: 7 * DAY });
   assert.equal(same.data.outcome, 'unchanged');
@@ -454,6 +464,8 @@ test('a removal says what stays kept and which rule still applies, then removes 
     '- The rule for the whole team still applies: content is deleted 7 days after a run ends; agents\' chats and activity log after 30 days; the team\'s Wiro Enterprise records after 7 days.',
     '- Content that is deleted already cannot be brought back.',
   ]) assert.ok(summary.lines.includes(line), `missing line: ${line}\n\n${summary.text}`);
+  // A key's rule is about runs alone.
+  assert.doesNotMatch(summary.text, /stay as usual too/);
   assert.deepEqual(summary.fake.paths(), ['/DataRetention/List']);
 
   const done = await call(routes, summary.data.nextAction.arguments);
@@ -463,6 +475,19 @@ test('a removal says what stays kept and which rule still applies, then removes 
   const gone = await call({ ...routes, '/DataRetention/Remove': { result: false, errors: [{ code: 0, message: 'Rule not found in this workspace.' }] } }, summary.data.nextAction.arguments);
   assert.equal(gone.data.outcome, 'unchanged');
   assert.match(gone.text, /it was removed already\. Nothing was changed\.$/);
+
+  // The records that such a rule deletes by their age stay as well then.
+  const records = [
+    'Agents\' chats and activity log stay as usual too, unless another rule covers them.',
+    'The team\'s Wiro Enterprise records stay as usual too, unless another rule covers them.',
+    'Content that is deleted already cannot be brought back.',
+  ];
+  const wide = { '/DataRetention/List': list([ACCOUNT]), '/DataRetention/Remove': { result: true, errors: [] } };
+  const all = await call(wide, { action: 'remove', scope: 'account' });
+  assert.deepEqual(all.data.notes.slice(1), records);
+  const allDone = await call(wide, all.data.nextAction.arguments);
+  assert.equal(allDone.data.outcome, 'removed');
+  assert.deepEqual(allDone.data.notes.slice(1), records);
 
   const none = await call({ '/DataRetention/List': list([]) }, { action: 'remove', scope: 'account' });
   assert.equal(none.data.outcome, 'unchanged');
