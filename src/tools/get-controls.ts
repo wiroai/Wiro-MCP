@@ -18,7 +18,7 @@ import {
   isSurface,
   isThisConnection,
   isoTime,
-  limitLine,
+  limitLines,
   limitView,
   limitViewSchema,
   readLimitList,
@@ -27,6 +27,7 @@ import {
   ruleLine,
   ruleView,
   ruleViewSchema,
+  sameId,
   SURFACE_DESCRIPTIONS,
   SURFACE_LABELS,
   SURFACES,
@@ -258,7 +259,8 @@ export function registerGetControls(server: McpServer, client: WiroClient): void
     {
       title: 'Get Wiro Spend Limits and Model Access rules',
       description: 'Show the Controls of the connected project\'s workspace (personal, or a team). Spend Limits '
-        + 'cap what it spends in a month or a day, in USD: on the whole wallet, one team member, one API key, one way in '
+        + 'cap what it spends in a month or a day, in USD: on the whole wallet, one team member, a department (some of a '
+        + 'team\'s members, who share one monthly amount), one API key, one way in '
         + '(surface) or one agent. Each limit comes with what it used this period, what is held by work still running, '
         + 'what is left and when it resets (UTC). Model Access rules allow or block models, by category or one by one, '
         + 'and each comes in plain words. Each limit and rule says who changed it last, and when, where Wiro gives it. '
@@ -271,7 +273,7 @@ export function registerGetControls(server: McpServer, client: WiroClient): void
         usage: z.enum(['month', 'day']).optional()
           .describe('Also list this month\'s or today\'s spending (UTC) by surface, team member, API key and agent.'),
         members: z.boolean().optional()
-          .describe('In a team, also list the team\'s members with their user ids, to set a limit or a rule per member.'),
+          .describe('In a team, also list the team\'s members with their user ids, to set a limit or a rule per member or to make a department.'),
       }),
       // Loose, as a client keeps the listed schema and refuses a key it lacks: a listing of this version takes a key a
       // later version adds.
@@ -289,7 +291,10 @@ export function registerGetControls(server: McpServer, client: WiroClient): void
           projectId: z.string().optional(),
           memberUuid: z.string().optional().describe('In a team, the user id of the person this connection acts as: the creator of its API key\'s project.'),
         }).optional().describe('How this connection\'s own runs count: their surface, the project of the API key and, in a team, the member.'),
-        spendLimits: z.array(limitViewSchema).optional(),
+        spendLimits: z.array(limitViewSchema).optional()
+          .describe('The spend limits, except the departments\' ones: those are in departments.'),
+        departments: z.array(limitViewSchema).optional()
+          .describe('A team\'s departments, each a monthly spend limit its members share (scope group, targetName is its name). Absent when there are none.'),
         modelAccessRules: z.array(ruleViewSchema).optional(),
         categories: z.array(z.object({ category: z.enum(CATEGORY_KEYS), label: z.string() }))
           .describe('The model categories a rule can name.'),
@@ -353,8 +358,10 @@ export function registerGetControls(server: McpServer, client: WiroClient): void
           : undefined) ?? listedTeam(listed?.workspace, workspace);
         const labels = rules?.labels ?? toCategoryLabels(undefined);
         const isTeam = workspace.kind === 'team' && Boolean(workspace.teamGuid);
-        // A key acts as its project's creator, so in a team one member limit or rule may be this connection's own.
+        // A key acts as its project's creator, so in a team one member limit or rule, and a department, may be this
+        // connection's own.
         const memberRows = [...(limits?.limits ?? []), ...(rules?.rules ?? [])].filter(row => row.scope === 'member');
+        const departmentRows = (limits?.limits ?? []).filter(row => row.scope === 'group');
 
         const [usageRead, membersRead, memberUuid] = await Promise.all([
           usage
@@ -367,7 +374,7 @@ export function registerGetControls(server: McpServer, client: WiroClient): void
               .then(list => ({ ok: true as const, list }))
               .catch((error: unknown) => ({ ok: false as const, error }))
             : undefined,
-          isTeam && memberRows.length > 0 ? connectionMember(client, listedCaller, signal) : undefined,
+          isTeam && memberRows.length + departmentRows.length > 0 ? connectionMember(client, listedCaller, signal) : undefined,
         ]);
         if (signal.aborted) throw signal.reason ?? new Error('The call was cancelled.');
         const caller: Caller | undefined = memberUuid ? { ...(listedCaller ?? {}), memberUuid } : listedCaller;
@@ -403,8 +410,9 @@ export function registerGetControls(server: McpServer, client: WiroClient): void
           membersLine = refused ? membersError : `The team's members could not be listed: ${membersError}`;
         }
         const memberName = memberUuid
-          ? memberList?.find(member => member.uuid.toLowerCase() === memberUuid.toLowerCase())?.name
-            ?? memberRows.find(row => row.target.toLowerCase() === memberUuid.toLowerCase() && row.targetName)?.targetName
+          ? memberList?.find(member => sameId(member.uuid, memberUuid))?.name
+            ?? memberRows.find(row => sameId(row.target, memberUuid) && row.targetName)?.targetName
+            ?? departmentRows.flatMap(row => row.members ?? []).find(member => sameId(member.uuid, memberUuid))?.name
           : undefined;
 
         const spendLimitsError = limits
@@ -421,14 +429,16 @@ export function registerGetControls(server: McpServer, client: WiroClient): void
         lines.push(changesLine(canManage, workspace.kind, keyAccess, Boolean(limits || rules)));
         lines.push(...callerLine(caller, memberName));
 
-        const spendLimits = limits?.limits.map(row => limitView(row, caller));
+        // Departments stand apart: a client that listed the tools before them refuses a limit of a scope it does not know.
+        const spendLimits = limits?.limits.filter(row => row.scope !== 'group').map(row => limitView(row, caller));
+        const departments = departmentRows.map(row => limitView(row, caller));
         lines.push('', `### Spend limits${limits ? ` (${limits.limits.length})` : ''}`, '');
         if (!limits) {
           lines.push(limitsRefusal ? spendLimitsError as string : `The spend limits could not be read: ${spendLimitsError}`);
         } else if (limits.limits.length === 0) {
           lines.push('No spend limits: nothing caps this workspace\'s spending beyond its balance.');
         } else {
-          lines.push(...limits.limits.map(row => limitLine(row, workspace.kind, caller)));
+          lines.push(...limits.limits.flatMap(row => limitLines(row, workspace.kind, caller)));
         }
 
         const modelAccessRules = rules?.rules.map(rule => ruleView(rule, labels, caller));
@@ -473,6 +483,7 @@ export function registerGetControls(server: McpServer, client: WiroClient): void
               }
               : {}),
             ...(spendLimits ? { spendLimits } : {}),
+            ...(departments.length > 0 ? { departments } : {}),
             ...(modelAccessRules ? { modelAccessRules } : {}),
             categories: categoryList(labels),
             surfaces: SURFACES.map(surface => ({ surface, label: SURFACE_LABELS[surface], description: SURFACE_DESCRIPTIONS[surface] })),

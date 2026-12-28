@@ -8,8 +8,8 @@ import { createMcpServer } from '../dist/server.js';
 import { registerRunModel } from '../dist/tools/run-model.js';
 import { SPEND_LIMIT_CODE, spendLimitNote, spendRefusalShape } from '../dist/utils/api.js';
 
-// Wiro's spend limits: a workspace's limit (the whole wallet, a team member, an
-// API key, a surface or an agent) that is used up refuses new work with code 93
+// Wiro's spend limits: a workspace's limit (the whole wallet, a team member, a
+// department, an API key, a surface or an agent) that is used up refuses new work with code 93
 // before anything runs, and so does one with less left than a run's known price.
 // The tools say which, and that trying the same work again changes nothing;
 // get_controls shows the limits and manage_spend_limit changes them.
@@ -83,9 +83,11 @@ test('the spend-limit code is 93 and its note says nothing ran and not to retry'
 test('the spend-limit note follows the refusal: used up, less left than this costs, or room held by running work', () => {
   assert.equal(spendRefusalShape(LIMIT_TEXT), 'used-up');
   assert.equal(spendRefusalShape("Your daily spend limit is reached ($10.00 of $10.00). It resets at 00:00 UTC."), 'used-up');
+  assert.equal(spendRefusalShape("Your department's monthly spend limit (Design) is reached ($500.00 of $500.00). It resets on December 1, 2026 at 00:00 UTC."), 'used-up');
   assert.equal(spendRefusalShape(LEFT_TEXT), 'left');
   // An agent purchase and a workflow are refused the same way.
   assert.equal(spendRefusalShape("This team's monthly spend limit has $12.00 left of $40.00, and this purchase costs $30.00. It resets on December 1, 2026 at 00:00 UTC."), 'left');
+  assert.equal(spendRefusalShape("Your department's monthly spend limit (Design) has $3.10 left of $500.00, and this run costs $4.00. It resets on December 1, 2026 at 00:00 UTC."), 'left');
   assert.equal(spendRefusalShape("This team's monthly spend limit has $10.00 left of $50.00, and this workflow costs $12.00. It resets on December 1, 2026 at 00:00 UTC."), 'left');
   assert.match(SPEND_LIMIT_LEFT_NOTE, /^A spend limit of this workspace has less left than this costs, so nothing ran and nothing was charged\. The limit is not used up: cheaper work/);
   assert.match(SPEND_LIMIT_LEFT_NOTE, /start it only with the user's yes/);

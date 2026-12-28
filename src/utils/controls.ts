@@ -33,8 +33,13 @@ import { canonicalStringify } from './workflow-artifacts.js';
 // into a sentence that says what happened. Every field shown is rebuilt from an
 // allowlist, and names people wrote stay in code spans.
 
+/** What a Model Access rule can cover. A spend limit covers these, and a department. */
 export const CONTROL_SCOPES = ['account', 'member', 'project', 'surface', 'agent'] as const;
 export type ControlScope = typeof CONTROL_SCOPES[number];
+
+/** What a spend limit can cover: group is a department, some of a team's members who share one monthly amount. */
+export const LIMIT_SCOPES = ['account', 'member', 'group', 'project', 'surface', 'agent'] as const;
+export type LimitScope = typeof LIMIT_SCOPES[number];
 
 export const SURFACES = ['web', 'api', 'mcp', 'llm-gateway', 'extension', 'apps', 'agent', 'studio', 'workflow-agent', 'workflow'] as const;
 export type Surface = typeof SURFACES[number];
@@ -102,6 +107,10 @@ export const NOTHING_CHANGED = 'Nothing was changed.';
 
 export function isScope(value: unknown): value is ControlScope {
   return typeof value === 'string' && (CONTROL_SCOPES as readonly string[]).includes(value);
+}
+
+export function isLimitScope(value: unknown): value is LimitScope {
+  return typeof value === 'string' && (LIMIT_SCOPES as readonly string[]).includes(value);
 }
 
 export function isSurface(value: unknown): value is Surface {
@@ -257,12 +266,22 @@ export function wholeWallet(kind: ControlsWorkspace['kind']): string {
 
 // ------------------------------------------------------------------- limits
 
+/** One of a department's members, with what they spent in the team this period. */
+export interface LimitMember {
+  uuid: string;
+  /** Their name or e-mail; absent for someone who is no longer in the team. */
+  name?: string;
+  spentUsd: number;
+}
+
 export interface LimitRow {
   guid?: string;
-  scope: ControlScope;
-  /** '' for the whole wallet. */
+  scope: LimitScope;
+  /** '' for the whole wallet, and for a department that is not saved yet: its limit's guid names it. */
   target: string;
   targetName?: string;
+  /** A department's members. */
+  members?: LimitMember[];
   period: Period;
   amountUsd: number;
   spentUsd: number;
@@ -276,12 +295,21 @@ export interface LimitRow {
   updatedBy?: ChangedBy;
 }
 
+function toLimitMembers(value: unknown): LimitMember[] {
+  return rowsOf(value).flatMap(row => {
+    const uuid = textValue(row.useruuid, 64);
+    if (!uuid) return [];
+    const name = textValue(row.label);
+    return [{ uuid, ...(name ? { name } : {}), spentUsd: cents(Math.max(0, toNumber(row.spentusd) ?? 0)) }];
+  });
+}
+
 /** A limit row of SpendLimit/List, /Preview or /Set, rebuilt from an allowlist. */
 export function toLimitRow(row: Record<string, unknown>): LimitRow | null {
   const scope = row.scope;
   const period = row.period;
   const amountUsd = toNumber(row.amountusd);
-  if (!isScope(scope) || !isPeriod(period) || amountUsd === null) return null;
+  if (!isLimitScope(scope) || !isPeriod(period) || amountUsd === null) return null;
   const guid = textValue(row.guid, 64);
   const target = scope === 'account' ? '' : textValue(row.target) ?? '';
   const targetName = textValue(row.targetlabel);
@@ -297,6 +325,7 @@ export function toLimitRow(row: Record<string, unknown>): LimitRow | null {
     scope,
     target,
     ...(targetName ? { targetName } : {}),
+    ...(scope === 'group' ? { members: toLimitMembers(row.members) } : {}),
     period,
     amountUsd: cents(amountUsd),
     spentUsd: cents(Math.max(0, toNumber(row.spentusd) ?? 0)),
@@ -414,19 +443,49 @@ export function resetText(row: Pick<LimitRow, 'period' | 'resetsAt'>): string {
 }
 
 export interface TargetView {
-  scope: ControlScope;
+  scope: LimitScope;
   target?: string;
   targetName?: string;
-  /** This connection's own API key, the surface this connection counts as, or in a team the member it acts as. */
+  /** This connection's own API key, the surface this connection counts as, or in a team the member it acts as or their department. */
   thisConnection?: boolean;
 }
 
-export function isThisConnection(scope: ControlScope, target: string, caller: Caller | undefined): boolean {
+export function isThisConnection(scope: LimitScope, target: string, caller: Caller | undefined, members: LimitMember[] = []): boolean {
   if (!caller) return false;
   if (scope === 'project') return caller.projectId !== undefined && caller.projectId === target;
   if (scope === 'surface') return caller.surface !== undefined && caller.surface === target;
-  if (scope === 'member') return caller.memberUuid !== undefined && caller.memberUuid.toLowerCase() === target.toLowerCase();
+  if (scope === 'member') return caller.memberUuid !== undefined && sameId(caller.memberUuid, target);
+  if (scope === 'group') return caller.memberUuid !== undefined && members.some(member => sameId(member.uuid, caller.memberUuid as string));
   return false;
+}
+
+export function isUuid(value: string): boolean {
+  return UUID.test(value);
+}
+
+/** Whether two user ids or guids are the same one. */
+export function sameId(a: string, b: string): boolean {
+  return a.toLowerCase() === b.toLowerCase();
+}
+
+/** At most this many people of a department are named in the text; all are in structuredContent. */
+const TEXT_PEOPLE = 20;
+
+/** A department's member as text: their name, or their user id once they are no longer in the team. */
+export function personText(person: Pick<LimitMember, 'uuid' | 'name'>): string {
+  return person.name ? quotedSpan(person.name) : `user id ${quotedSpan(person.uuid)}, no longer in the team`;
+}
+
+/** People as one phrase, each with what they spent when `spending` is set. */
+export function peopleText(people: Array<Pick<LimitMember, 'uuid' | 'name'> & { spentUsd?: number }>, options: { spending?: boolean } = {}): string {
+  const shown = people.slice(0, TEXT_PEOPLE).map(person => `${personText(person)}${options.spending ? ` ${usd(person.spentUsd ?? 0)}` : ''}`);
+  const more = people.length - shown.length;
+  return `${shown.join(', ')}${more > 0 ? `, and ${more} more` : ''}`;
+}
+
+/** "1 member" or "5 members". */
+export function memberCount(count: number): string {
+  return `${count} ${count === 1 ? 'member' : 'members'}`;
 }
 
 /** What a limit or a rule covers, as one phrase of this server's own text. */
@@ -441,6 +500,9 @@ export function targetText(view: TargetView, kind: ControlsWorkspace['kind']): s
     case 'member':
       text = name ? `team member ${quotedSpan(name)} (user id ${quotedSpan(id)})` : `the team member with user id ${quotedSpan(id)}`;
       break;
+    case 'group':
+      text = name ? `department ${quotedSpan(name)}` : `the department with guid ${quotedSpan(id)}`;
+      break;
     case 'project':
       text = name ? `the API key of project ${quotedSpan(name)} (id ${quotedSpan(id)})` : `the API key of project id ${quotedSpan(id)}`;
       break;
@@ -454,20 +516,28 @@ export function targetText(view: TargetView, kind: ControlsWorkspace['kind']): s
   if (!view.thisConnection) return text;
   if (view.scope === 'project') return `${text}, the key this connection uses`;
   if (view.scope === 'member') return `${text}, the person this connection acts as`;
+  if (view.scope === 'group') return `${text}, which includes the person this connection acts as`;
   return `${text}, the way in this connection counts as`;
 }
 
 /** The argument that names a scope's target in the manage tools, or none for the whole wallet. */
-export function targetArgument(scope: ControlScope, target: string): Record<string, string> {
+export function targetArgument(scope: LimitScope, target: string): Record<string, string> {
   return scope === 'account' ? {} : { [scope]: target };
 }
 
+// Loose, as the lists' other objects: a client keeps the listed schema and refuses a key it lacks, so a listing of this
+// version takes a key a later version adds.
 export const limitViewSchema = z.object({
   guid: z.string().optional(),
-  scope: z.enum(CONTROL_SCOPES).describe('What the limit caps: the whole wallet (account), one team member, one API key (project), one way in (surface) or one agent.'),
-  target: z.string().optional().describe('The member\'s user id, the project id, the surface or the agent guid; absent for the whole wallet.'),
+  scope: z.enum(LIMIT_SCOPES).describe('What the limit caps: the whole wallet (account), one team member, a department (group: some of a team\'s members, who share the amount), one API key (project), one way in (surface) or one agent.'),
+  target: z.string().optional().describe('The member\'s user id, the department\'s guid (its limit\'s), the project id, the surface or the agent guid; absent for the whole wallet and for a department that is not saved yet.'),
   targetName: z.string().optional(),
-  thisConnection: z.boolean().optional().describe('True for the API key this connection uses, the surface it counts as, or in a team the member it acts as.'),
+  members: z.array(z.object({
+    useruuid: z.string(),
+    name: z.string().optional().describe('Their name or e-mail; absent for someone who is no longer in the team.'),
+    spentUsd: z.number(),
+  }).loose()).optional().describe('A department\'s members, each with what they spent in the team this period.'),
+  thisConnection: z.boolean().optional().describe('True for the API key this connection uses, the surface it counts as, or in a team the member it acts as or a department they are in.'),
   period: z.enum(PERIODS).describe('A monthly limit runs from the 1st at 00:00 UTC, a daily one from 00:00 UTC.'),
   amountUsd: z.number(),
   spentUsd: z.number().describe('Spent in the current period, including what was spent before the limit was set.'),
@@ -479,7 +549,7 @@ export const limitViewSchema = z.object({
   resetsAt: z.string().optional(),
   updatedAt: z.number().int().optional().describe('When the limit last changed, in Unix seconds.'),
   updatedBy: changedBySchema.optional(),
-});
+}).loose();
 
 export type LimitView = z.infer<typeof limitViewSchema>;
 
@@ -490,9 +560,10 @@ export function limitView(row: LimitRow, caller: Caller | undefined): LimitView 
   return {
     ...(row.guid ? { guid: row.guid } : {}),
     scope: row.scope,
-    ...(row.scope !== 'account' ? { target: row.target } : {}),
+    ...(row.target ? { target: row.target } : {}),
     ...(row.targetName ? { targetName: row.targetName } : {}),
-    ...(isThisConnection(row.scope, row.target, caller) ? { thisConnection: true } : {}),
+    ...(row.members ? { members: row.members.map(member => ({ useruuid: member.uuid, ...(member.name ? { name: member.name } : {}), spentUsd: member.spentUsd })) } : {}),
+    ...(isThisConnection(row.scope, row.target, caller, row.members) ? { thisConnection: true } : {}),
     period: row.period,
     amountUsd: row.amountUsd,
     spentUsd: row.spentUsd,
@@ -516,12 +587,17 @@ export function spendingText(row: LimitRow): string {
   return `${usd(row.spentUsd)} of ${usd(row.amountUsd)} used${held}${state}`;
 }
 
-/** One line of a limit list. */
-export function limitLine(row: LimitRow, kind: ControlsWorkspace['kind'], caller: Caller | undefined): string {
-  const view = { scope: row.scope, target: row.target, targetName: row.targetName, thisConnection: isThisConnection(row.scope, row.target, caller) };
+/** A limit of a list: one line, and under a department's the people in it. */
+export function limitLines(row: LimitRow, kind: ControlsWorkspace['kind'], caller: Caller | undefined): string[] {
+  const view = { scope: row.scope, target: row.target, targetName: row.targetName, thisConnection: isThisConnection(row.scope, row.target, caller, row.members) };
   const period = row.period === 'day' ? 'Daily' : 'Monthly';
   const trailer = lineTrailer(row.guid ? `limit_guid ${quotedSpan(row.guid)}` : undefined, changedByText(row, kind, caller));
-  return `- ${period} limit for ${targetText(view, kind)}: ${spendingText(row)}, ${alertText(row.alertPercent)}, ${resetText(row)}${trailer}`;
+  const lines = [`- ${period} limit for ${targetText(view, kind)}: ${spendingText(row)}, ${alertText(row.alertPercent)}, ${resetText(row)}${trailer}`];
+  if (row.members) {
+    const people = [...row.members].sort((a, b) => b.spentUsd - a.spentUsd);
+    lines.push(`  - ${memberCount(people.length)}, with what each spent: ${peopleText(people, { spending: true })}`);
+  }
+  return lines;
 }
 
 // -------------------------------------------------------------------- rules
@@ -856,8 +932,10 @@ export async function readRuleList(client: WiroClient, signal?: AbortSignal): Pr
 // ------------------------------------------------------------------ targets
 
 export interface TargetArgs {
-  scope?: ControlScope;
+  scope?: LimitScope;
   member?: string;
+  /** A department, by name or guid: scope group, which only a spend limit has. */
+  group?: string;
   project?: string;
   surface?: Surface;
   agent?: string;
@@ -871,7 +949,7 @@ export interface ResolvedTarget {
   thisConnection: boolean;
 }
 
-const TARGET_FIELDS = ['member', 'project', 'surface', 'agent'] as const;
+const TARGET_FIELDS = ['member', 'group', 'project', 'surface', 'agent'] as const;
 
 /** Checks before any call that the target arguments fit the scope. Throws a sentence. */
 export function checkTargetArguments(args: TargetArgs): void {
@@ -883,12 +961,15 @@ export function checkTargetArguments(args: TargetArgs): void {
   for (const field of TARGET_FIELDS) {
     if (args[field] === undefined || field === args.scope) continue;
     if (args.scope === 'account') {
-      throw new Error(`Scope account covers the whole wallet and takes no \`${field}\`. For one ${field}, use scope ${field}.`);
+      throw new Error(`Scope account covers the whole wallet and takes no \`${field}\`. For one ${field === 'group' ? 'department' : field}, use scope ${field}.`);
     }
     throw new Error(`\`${field}\` goes with scope ${field}, and this call has scope ${args.scope}: name its target with \`${args.scope}\`.`);
   }
   if (args.scope === 'member' && !args.member?.trim()) {
     throw new Error('Scope member needs `member`: the team member\'s e-mail or user id.');
+  }
+  if (args.scope === 'group' && !args.group?.trim()) {
+    throw new Error('Scope group needs `group`: the department\'s name, as get_controls shows it, or the name of a new one.');
   }
   if (args.scope === 'surface' && !args.surface) {
     throw new Error(`Scope surface needs \`surface\`: one of ${SURFACES.join(', ')}.`);
@@ -963,7 +1044,7 @@ export async function resolveProject(client: WiroClient, value: string | undefin
   return projectByName(client, text, caller, signal);
 }
 
-interface MemberChoice {
+export interface MemberChoice {
   uuid: string;
   name?: string;
 }
@@ -1005,6 +1086,11 @@ export async function resolveMember(client: WiroClient, value: string, workspace
   const text = value.trim();
   if (UUID.test(text)) return { uuid: text };
   if (!text.includes('@')) throw new Error('`member` takes the team member\'s e-mail or user id.');
+  return (await membersByEmail(client, [text], workspace, signal))[0];
+}
+
+/** Team members named by e-mail, found in one read of the team's member list. */
+async function membersByEmail(client: WiroClient, emails: string[], workspace: ControlsWorkspace, signal?: AbortSignal): Promise<MemberChoice[]> {
   if (!workspace.teamGuid) throw new Error('The team of this connection is not known, so a member cannot be found by e-mail. Name the member by user id.');
   let members: TeamMember[];
   try {
@@ -1013,11 +1099,27 @@ export async function resolveMember(client: WiroClient, value: string, workspace
     if (signal?.aborted) throw error;
     throw new Error(`The team's members could not be read: ${keySafeErrorText(error)} Name the member by user id instead.`);
   }
-  const found = members.filter(member => member.email?.toLowerCase() === text.toLowerCase());
-  if (found.length === 0) {
-    throw new Error(`No active member of this team has the e-mail ${quotedSpan(text)}. get_controls with members true lists the team's members.`);
+  const memberOf = (email: string) => members.find(member => member.email?.toLowerCase() === email.toLowerCase());
+  const missing = emails.filter(email => !memberOf(email));
+  if (missing.length > 0) {
+    throw new Error(`No active member of this team has the e-mail ${missing.map(email => quotedSpan(email)).join(' or ')}. `
+      + 'get_controls with members true lists the team\'s members.');
   }
-  return { uuid: found[0].uuid, ...(found[0].name ? { name: found[0].name } : { name: text }) };
+  return emails.map(email => {
+    const found = memberOf(email) as TeamMember;
+    return { uuid: found.uuid, name: found.name ?? email };
+  });
+}
+
+/** Several team members by e-mail or user id, each once. `field` is the argument that named them. */
+export async function resolveMembers(client: WiroClient, field: string, values: string[], workspace: ControlsWorkspace, signal?: AbortSignal): Promise<MemberChoice[]> {
+  const named = values.map(value => value.trim());
+  const wrong = named.find(value => !UUID.test(value) && !value.includes('@'));
+  if (wrong !== undefined) throw new Error(`\`${field}\` takes team members' e-mails or user ids, and ${quotedSpan(wrong)} is neither.`);
+  const emails = named.filter(value => !UUID.test(value));
+  const found = emails.length > 0 ? await membersByEmail(client, emails, workspace, signal) : [];
+  const people = [...named.filter(value => UUID.test(value)).map(uuid => ({ uuid: uuid.toLowerCase() })), ...found];
+  return people.filter((person, index) => people.findIndex(other => sameId(other.uuid, person.uuid)) === index);
 }
 
 interface AgentChoice {
@@ -1070,7 +1172,10 @@ export async function resolveAgent(client: WiroClient, value: string, signal?: A
   return { guid: found[0].guid, ...(found[0].title ? { name: found[0].title } : {}) };
 }
 
-/** A limit's or a rule's target from the manage tools' arguments: an e-mail, a name or this connection's key become ids. */
+/**
+ * A limit's or a rule's target from the manage tools' arguments: an e-mail, a name or this connection's key become ids.
+ * A department is found among the limits instead (utils/departments.ts), as it is one of them.
+ */
 export async function resolveTarget(
   client: WiroClient,
   args: TargetArgs & { scope: ControlScope },

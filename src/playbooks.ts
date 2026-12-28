@@ -688,13 +688,14 @@ Where to see costs afterwards:
 - Agent AI usage: after the usage its plan includes, a new turn needs $0.50 in the wallet's deposits, store revenue and coupon credit that is not limited to certain models. A turn that is running finishes, so the wallet can go a few cents below zero.
 - A refusal for balance does not change on a retry. Give the user the amounts it names, required and available, or else the balance from \`get_account\`, and ask them to add funds (for a team wallet, a teammate who can). Do not switch to a cheaper model or plan without asking.
 - An answer that the balance could not be read is no such refusal: nothing was charged, no funds need adding, and trying again is fine.
-- Spend limits: a monthly or daily limit can cover the whole wallet, a team member, an API key, a way in (such as MCP) or an agent. A used-up limit refuses the work it covers with error code 93 even when the wallet has money, and nothing is charged. Work with a known price is also refused when it does not fit what is left; cheaper work may still fit. Work that is still running holds its estimate until it is charged or ends, and the refusal says so when that is what keeps new work out. Do not repeat the same work until the limit resets or someone who can change it raises it: \`get_controls\` shows the limits, and \`manage_spend_limit\` changes one after a change summary.
-- Model Access: rules can allow or block single models and whole categories, for the same scopes. A blocked model is refused with error code 92 before anything runs, and the refusal names the rule. Do not try again or switch to another model on your own: tell the user which rule blocked it. The account owner, a team admin or the organization's owner can change the rule with \`manage_model_access\` or at wiro.ai/panel/controls/model-access, or the user can pick another model.
+- Spend limits: a monthly or daily limit can cover the whole wallet, a team member, an API key, a way in (such as MCP) or an agent, and a monthly one a department of a team. A used-up limit refuses the work it covers with error code 93 even when the wallet has money, and nothing is charged. Work with a known price is also refused when it does not fit what is left; cheaper work may still fit. Work that is still running holds its estimate until it is charged or ends, and the refusal says so when that is what keeps new work out. Do not repeat the same work until the limit resets or someone who can change it raises it: \`get_controls\` shows the limits, and \`manage_spend_limit\` changes one after a change summary.
+- Model Access: rules can allow or block single models and whole categories, for the same scopes except departments. A blocked model is refused with error code 92 before anything runs, and the refusal names the rule. Do not try again or switch to another model on your own: tell the user which rule blocked it. The account owner, a team admin or the organization's owner can change the rule with \`manage_model_access\` or at wiro.ai/panel/controls/model-access, or the user can pick another model.
 - Playbook \`controls\` explains both, with step by step recipes.
 
 ## Teams
 
 - A team's spend limits and Model Access rules can also cover one member. For a member's limit or rule, the member is the person who created the connected project.
+- A team can also have departments: some of its members, under a name, share one monthly spend limit. When a department's limit is used up, new work of everyone in it is refused.
 - Only a team admin or the organization's owner can change a team's spend limits and Model Access rules; other members can read them, their own included.
 - Only team admins can deploy the team's agents, and only team admins or the person who deployed an agent can pay for or change it (for payments also the organization's owner). That refusal is final for this connection: a team admin can do it or grant admin rights.
 
@@ -737,6 +738,7 @@ Each limit and each rule covers one scope:
 
 - \`account\`: everything the wallet pays for. In a team, the whole team.
 - \`member\`: one team member's work in the team: their dashboard runs and every run with a key of a team project they created. Teams only. Name the member by e-mail or user id.
+- \`group\`: a department: some of a team's members, under a name, who share one monthly amount. Spend limits only, teams only. It counts what \`member\` counts for each of its people. Name it with \`group\`, by its name.
 - \`project\`: one API key, wherever it is used: in scripts, through this server, in the LLM gateway or by an agent connected to it. Name it by its project's name or id. Leave it out for this connection's own key.
 - \`surface\`: one way in, wherever the key or the person comes from. Work that fits more than one counts on the first that matches: who does it (Studio, the Workflow Agent or a deployed agent), then a workflow run, then the client, then the API key or the dashboard:
   - \`web\`: the Wiro dashboard.
@@ -758,7 +760,7 @@ To restrict one API key, give it its own limit or rule: that follows the key on 
 
 ## Spend limits
 
-- The period is \`month\` or \`day\`, in UTC. A monthly limit runs from the 1st at 00:00 UTC to the next 1st; a daily limit from 00:00 UTC to the next. Each target can have one monthly and one daily limit, and both apply.
+- The period is \`month\` or \`day\`, in UTC. A monthly limit runs from the 1st at 00:00 UTC to the next 1st; a daily limit from 00:00 UTC to the next. Each target can have one monthly and one daily limit, and both apply. A department has a monthly limit only.
 - The amount is in USD, at least $0.01, rounded to cents.
 - A limit counts the whole period, also what was spent before it was set. A new limit below that is used up at once, and the change summary says so.
 - What counts: model runs, workflow runs, realtime sessions, Studio, the Workflow Agent, agent plans and plan upgrades, and an agent's AI usage that the Wiro balance pays. Deposits, transfers between wallets and refunds do not count. AI usage an agent's plan includes counts only toward the agent's own limit: the plan was counted when it was paid.
@@ -768,7 +770,15 @@ To restrict one API key, give it its own limit or rule: that follows the key on 
 - A deployed agent whose own limit is used up pauses at its next step, even in the middle of a reply, which then ends with a note that the limit is used up. Its scheduled tasks pause too, without failing. The agent and its tasks run again by themselves, with no restart, when the limit resets or is raised. \`get_controls\` can take a few seconds to show such a limit as used up.
 - An agent plan that renews by itself is never refused. Every agent plan charge, the renewal included, counts toward the whole wallet's limits (in a team, the team's), toward the limits of the member who paid for it in a team (for the automatic renewal, the member who started the plan) and toward the \`agent\` surface's limits, but not toward the agent's own limit. A plan payment made with an API key, as every \`deploy_agent\` and \`manage_agent_billing\` payment through this server is, also counts toward that key's limits, and they can refuse it with code 93. The automatic renewal counts toward no API key.
 - While an agent still has included AI usage left, only its own limit can pause it. Once the Wiro balance pays for its usage, the whole wallet's (in a team, the team's) and the \`agent\` surface's limits apply too; when one of those is used up, the agent keeps using what its plan includes and stops there.
-- An alert email goes out once a period when spending passes 50, 80 or 90 percent of the limit (80 for a new limit), or never: \`alert_percent\` sets it, and null turns it off. Another email goes out when the limit is used up. A personal limit emails the account. A team limit emails the team's admins and the organization's owner, and also the member, the key's creator or the agent's deployer it is for.
+- An alert email goes out once a period when spending passes 50, 80 or 90 percent of the limit (80 for a new limit), or never: \`alert_percent\` sets it, and null turns it off. Another email goes out when the limit is used up. A personal limit emails the account. A team limit emails the team's admins and the organization's owner, and also the member, the key's creator or the agent's deployer it is for. A department's members get no email.
+
+## Departments
+
+- A department is a spend limit with a name and people: \`scope\` group. Its people share one monthly amount, and once it is used up, new work of every one of them is refused with error code 93. \`get_controls\` lists each department with its limit, its people and what each of them spent this month; in its data they are in \`departments\`, apart from \`spendLimits\`.
+- The amount counts what its people have spent in the team this month. Someone who joins brings along what they spent before they joined, and someone who leaves takes theirs out of it. A person can be in more than one department and can have a limit of their own: every one of those limits applies to their work.
+- \`manage_spend_limit\` with \`action\` set and a new name in \`group\` makes a department; it needs \`amount_usd\` and \`add_members\`. With the name of one that exists it changes what is given (\`amount_usd\`, \`alert_percent\`, \`new_name\`, \`add_members\`, \`remove_members\`) and keeps the rest. \`action\` remove deletes the department and its limit; its people stay in the team.
+- Only active members of the team can join. Someone who left the team stays listed until they are taken out, by user id. A team can have 100 departments with up to 1,000 people each, and no two with the same name.
+- Model Access rules cannot name a department: give each member a rule.
 
 ## Model Access rules
 
@@ -784,7 +794,7 @@ To restrict one API key, give it its own limit or rule: that follows the key on 
 
 ## How limits and rules combine
 
-- Every limit and every rule that applies to a run must allow it: the whole wallet's, the member's in a team, the key's, the surface's and the agent's.
+- Every limit and every rule that applies to a run must allow it: the whole wallet's, the member's and their departments' in a team, the key's, the surface's and the agent's.
 - A narrower rule cannot open what a wider one blocks. If the whole account's rule blocks video, a key's rule that allows video changes nothing: change the account's rule.
 - The refusal names the first limit or rule that stopped the work. \`check_model_access\` names every rule that blocks a model.
 - A change applies to work that starts after it; work already running is not stopped, except a realtime session, a voice call or an agent once a limit is used up. An agent follows a change to its own limit or rule within about a minute.
@@ -818,6 +828,12 @@ Give each team member a monthly cap:
 2. Agree on the amount, and on any member who should get another.
 3. Call \`manage_spend_limit\` for each member, with \`scope\` member, \`member\` set to their e-mail or user id, \`period\` month and \`amount_usd\`. Show the summaries together as one list and get one yes for that list, then confirm each one.
 4. Tell the user each member's cap and what they spent so far this month.
+
+Give a department a shared monthly budget:
+1. \`get_controls\` shows the departments that exist, and with \`members\` true the team's members with their user ids. Agree on the name, the people and the amount.
+2. \`manage_spend_limit\` with \`action\` set, \`scope\` group, \`group\` set to the name, \`amount_usd\` and \`add_members\` set to their e-mails or user ids.
+3. Show the summary: who is in it, the amount, and what they already spent this month together. Wait for a yes, then confirm.
+4. Tell the user the department's budget and what is left of it this month. To add or take out people later, repeat the call with \`add_members\` or \`remove_members\` alone.
 
 Stop a team member from using video models:
 1. \`manage_model_access\` with \`action\` update, \`scope\` member, \`member\` set to their e-mail and \`categories\` \`[{ "category": "video", "access": "block" }]\`.

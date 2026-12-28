@@ -14,7 +14,7 @@ import {
   unixToIso,
   type ApiEnvelope,
 } from '../utils/api.js';
-import { isSurface, SURFACES } from '../utils/controls.js';
+import { isLimitScope, isSurface, LIMIT_SCOPES, SURFACES } from '../utils/controls.js';
 import {
   isLimitedKeyAccess,
   KEY_ACCESS_CHANGER,
@@ -43,11 +43,10 @@ export interface GetAccountOptions {
   controls?: boolean;
 }
 
-const SPEND_LIMIT_SCOPES = ['account', 'member', 'project', 'surface', 'agent'] as const;
-
+// Loose, as the answer itself: a client that listed this version takes a key a later one adds.
 const spendLimitSchema = z.object({
-  scope: z.enum(SPEND_LIMIT_SCOPES).describe('What the limit caps: the whole wallet (account), one team member, one API key (project), one way in (surface: web, api, mcp, llm-gateway, extension, apps, agent, studio, workflow-agent, workflow) or one agent.'),
-  target: z.string().optional().describe('The member\'s uuid, the project id, the surface or the agent guid; absent for the whole wallet.'),
+  scope: z.enum(LIMIT_SCOPES).describe('What the limit caps: the whole wallet (account), one team member, a department (group: some of a team\'s members, who share the amount), one API key (project), one way in (surface: web, api, mcp, llm-gateway, extension, apps, agent, studio, workflow-agent, workflow) or one agent.'),
+  target: z.string().optional().describe('The member\'s uuid, the department\'s guid, the project id, the surface or the agent guid; absent for the whole wallet.'),
   targetName: z.string().optional(),
   period: z.enum(['month', 'day']).describe('Monthly limits reset on the 1st, daily ones at 00:00 UTC.'),
   amountUsd: z.number(),
@@ -55,7 +54,7 @@ const spendLimitSchema = z.object({
   heldUsd: z.number().optional().describe('Held by work that is still running, until it is charged or ends.'),
   usedUp: z.boolean().describe('True when new work this limit covers is refused (error code 93).'),
   resetsAt: z.string().optional(),
-});
+}).loose();
 
 type SpendLimit = z.infer<typeof spendLimitSchema>;
 
@@ -99,10 +98,10 @@ const transactionsSchema = z.object({
 
 /** A limit row of SpendLimit/List, rebuilt from an allowlist. */
 function toSpendLimit(row: Record<string, unknown>): SpendLimit | null {
-  const scope = asString(row.scope) as SpendLimit['scope'] | undefined;
+  const scope = row.scope;
   const period = asString(row.period);
   const amountUsd = toNumber(row.amountusd);
-  if (!scope || !SPEND_LIMIT_SCOPES.includes(scope) || (period !== 'month' && period !== 'day') || amountUsd === null) return null;
+  if (!isLimitScope(scope) || (period !== 'month' && period !== 'day') || amountUsd === null) return null;
   const spentUsd = toNumber(row.spentusd) ?? 0;
   const heldUsd = toNumber(row.heldusd);
   const target = textField(row.target);
@@ -127,11 +126,13 @@ function spendLimitLine(limit: SpendLimit): string {
     ? 'the whole wallet'
     : limit.scope === 'member'
       ? `team member ${name}`
-      : limit.scope === 'project'
-        ? `the API key of project ${name}`
-        : limit.scope === 'surface'
-          ? `calls through ${name}`
-          : `agent ${name}`;
+      : limit.scope === 'group'
+        ? `department ${name}`
+        : limit.scope === 'project'
+          ? `the API key of project ${name}`
+          : limit.scope === 'surface'
+            ? `calls through ${name}`
+            : `agent ${name}`;
   const period = limit.period === 'day' ? 'Daily' : 'Monthly';
   const held = limit.heldUsd ? `, $${limit.heldUsd} held by work still running` : '';
   const state = limit.usedUp ? ', used up: new work it covers is refused until it resets' : '';
@@ -310,7 +311,9 @@ export function registerGetAccount(server: McpServer, client: WiroClient, option
         transactionsError: z.string().optional()
           .describe('Why the transactions could not be read, when the balance could.'),
         spendLimits: z.array(spendLimitSchema).optional()
-          .describe('The workspace\'s spend limits with what each has used this period. A used-up limit refuses new work with error code 93 even when the wallet has money.'),
+          .describe('The workspace\'s spend limits with what each has used this period, except the departments\' ones. A used-up limit refuses new work with error code 93 even when the wallet has money.'),
+        departments: z.array(spendLimitSchema).optional()
+          .describe('A team\'s departments, each a monthly spend limit its members share (scope group, targetName is its name). A used-up one refuses its members\' new work. Absent when there are none.'),
         spendLimitsError: z.string().optional()
           .describe('Why the spend limits could not be read, when the balance could.'),
         controls: z.object({
@@ -355,7 +358,8 @@ export function registerGetAccount(server: McpServer, client: WiroClient, option
         } else {
           lines.push('**Balance:** no wallet yet. Add funds at https://wiro.ai/panel/wallet/deposit/credit-card to start; for a team project, select that team in the Wiro dashboard first.');
         }
-        // The spend limits (the whole wallet, a member, an API key, a surface or an agent). The balance stands without them.
+        // The spend limits (the whole wallet, a member, a department, an API key, a surface or an agent). The balance
+        // stands without them.
         let spendLimits: SpendLimit[] | undefined;
         let spendLimitsError: string | undefined;
         let canManage: boolean | undefined;
@@ -426,7 +430,9 @@ export function registerGetAccount(server: McpServer, client: WiroClient, option
             authMode: client.authType,
             ...(transactions ? { transactions } : {}),
             ...(transactionsError ? { transactionsError } : {}),
-            ...(spendLimits ? { spendLimits } : {}),
+            // Departments stand apart: a client that listed the tools before them refuses a limit of a scope it does not know.
+            ...(spendLimits ? { spendLimits: spendLimits.filter(limit => limit.scope !== 'group') } : {}),
+            ...(spendLimits?.some(limit => limit.scope === 'group') ? { departments: spendLimits.filter(limit => limit.scope === 'group') } : {}),
             ...(spendLimitsError ? { spendLimitsError } : {}),
             ...(canManage !== undefined ? { controls: { canManage } } : {}),
             // Only a level that limits the key: a client that listed the tools before this field refuses it, and

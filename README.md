@@ -402,8 +402,10 @@ Spend Limits cap what a workspace spends in a month or a day, in USD, and Model 
 rules allow or block models by category or one by one. Each covers the whole wallet, one
 team member, one API key, one way in (the dashboard, the API, MCP, the LLM gateway, the
 browser extensions, Wiro's apps, agents, Studio, the Workflow Agent or workflows) or one
-agent, and every limit and rule that applies to a run must allow it. Work they refuse never
-runs and is never charged: error code 93 for a spend limit, 92 for a Model Access rule.
+agent, and every limit and rule that applies to a run must allow it. A spend limit can also
+cover a department: some of a team's members, under a name, who share one monthly amount.
+Work they refuse never runs and is never charged: error code 93 for a spend limit, 92 for a
+Model Access rule.
 Studio's and the Workflow Agent's chat model follows your rules too, like the models Studio
 runs, and an agent's own rule also covers the chat model it answers with and its built-in
 voice. This server names itself to Wiro, so the models a local install runs count as MCP,
@@ -414,9 +416,9 @@ whichever way they come in.
 
 | Tool | Description |
 |------|-------------|
-| `get_controls` | Show the workspace's spend limits with what each used, what running work holds, what is left and when it resets (UTC), its Model Access rules in plain words, who changed each limit and rule last, which of them cover this connection's own runs, and this month's or today's spending by way in, member, API key and agent |
+| `get_controls` | Show the workspace's spend limits with what each used, what running work holds, what is left and when it resets (UTC), its Model Access rules in plain words, who changed each limit and rule last, which of them cover this connection's own runs, a team's departments with their people, and this month's or today's spending by way in, member, API key and agent |
 | `check_model_access` | Check how the rules decide one model for one run, rule by rule, and get the change summary that would allow it; nothing runs |
-| `manage_spend_limit` | Set, raise, lower or remove a monthly or daily spend limit, or change only its alert, after your confirmation |
+| `manage_spend_limit` | Set, raise, lower or remove a monthly or daily spend limit, or change only its alert, and make, change or delete a team's department with the monthly budget its people share, after your confirmation |
 | `manage_model_access` | Update, replace or remove a Model Access rule, after your confirmation |
 
 Only the account owner, a team admin or the organization's owner can change them; other

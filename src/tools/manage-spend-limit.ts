@@ -18,15 +18,18 @@ import {
   checkTargetArguments,
   confirmLead,
   confirmState,
-  CONTROL_SCOPES,
   cannotChangeText,
   controlsPageUrl,
   isThisConnection,
   isUsedUp,
+  isUuid,
   leftOf,
+  LIMIT_SCOPES,
   limitView,
   limitViewSchema,
+  memberCount,
   NOTHING_CHANGED,
+  peopleText,
   PERIODS,
   periodWord,
   previewFailure,
@@ -46,20 +49,37 @@ import {
   usd,
   utcText,
   versionOf,
-  type ControlScope,
   type ControlsWorkspace,
   type LimitList,
   type LimitRow,
+  type LimitScope,
   type Period,
   type ResolvedTarget,
   type Surface,
 } from '../utils/controls.js';
+import {
+  DEPARTMENT_FIELDS,
+  departmentChange,
+  departmentDraft,
+  departmentLines,
+  departmentPeople,
+  departmentQuestion,
+  findDepartment,
+  newDepartmentText,
+  peopleNotes,
+  type DepartmentArgs,
+  type DepartmentDraft,
+  type DepartmentPeople,
+} from '../utils/departments.js';
 import { keyAccessRefusal, type KeyAccess } from '../utils/key-access.js';
-import { jsonSpan, quotedSpan } from '../utils/quoted-text.js';
+import { jsonSpan, oneLine, quotedSpan } from '../utils/quoted-text.js';
 import { nextActionSchema, strictInput } from './schemas.js';
 
 const MAX_AMOUNT_USD = 10_000_000;
 const DEFAULT_ALERT = 80;
+// Wiro's limits on a department.
+const DEPARTMENT_NAME_MAX = 60;
+const DEPARTMENT_MEMBERS_MAX = 1000;
 
 const SET_UNKNOWN = 'The outcome is not known: the limit may or may not have changed. get_controls shows the limit as it '
   + 'is now, and repeating this same call is safe, since it sets the same values.';
@@ -73,10 +93,11 @@ const AGENT_APPLIES_NOTE = 'It applies from now on. Once it is used up, the agen
   + 'middle of a reply, a voice call it is on ends after the current turn, and its scheduled tasks pause, until the limit '
   + 'resets or is raised.';
 
-interface Args {
+interface Args extends DepartmentArgs {
   action: 'set' | 'remove';
-  scope?: ControlScope;
+  scope?: LimitScope;
   member?: string;
+  group?: string;
   project?: string;
   surface?: Surface;
   agent?: string;
@@ -91,8 +112,11 @@ interface Args {
 
 type Outcome = 'preview' | 'saved' | 'removed' | 'unchanged' | 'refused';
 
+/** What a limit covers. A department that is not made yet has no guid, so its target is ''. */
+type LimitTarget = Omit<ResolvedTarget, 'scope'> & { scope: LimitScope };
+
 interface Located {
-  target: ResolvedTarget;
+  target: LimitTarget;
   period: Period;
   existing: LimitRow | null;
   /** The target's limit of the other period, which stays as it is. */
@@ -108,7 +132,7 @@ const outputSchema = {
     canManage: z.boolean(),
   }),
   target: z.object({
-    scope: z.enum(CONTROL_SCOPES),
+    scope: z.enum(LIMIT_SCOPES),
     target: z.string().optional(),
     targetName: z.string().optional(),
     thisConnection: z.boolean().optional(),
@@ -142,8 +166,8 @@ function limitPhrase(row: Pick<LimitRow, 'period' | 'amountUsd'>, target: string
   return `the ${periodWord(row.period)} limit of ${usd(row.amountUsd)} for ${target}`;
 }
 
-/** Who hears about a limit: the account, or a team's managers and the person it is for. */
-function alertRecipients(kind: ControlsWorkspace['kind'], target: ResolvedTarget): string {
+/** Who hears about a limit: the account, or a team's managers and the person it is for. A department's members do not. */
+function alertRecipients(kind: ControlsWorkspace['kind'], target: LimitTarget): string {
   if (kind !== 'team') return 'the account\'s e-mail';
   const managers = 'the team\'s admins and the organization\'s owner';
   if (target.scope === 'member') return `${managers}, and ${target.targetName ? quotedSpan(target.targetName) : 'the member'}`;
@@ -167,17 +191,17 @@ function bullets(warnings: string[], notes: string[]): string[] {
   return all.length > 0 ? ['', ...all.map(line => `- ${line}`)] : [];
 }
 
-function targetView(target: ResolvedTarget) {
+function targetView(target: LimitTarget) {
   return {
     scope: target.scope,
-    ...(target.scope !== 'account' ? { target: target.target } : {}),
+    ...(target.target ? { target: target.target } : {}),
     ...(target.targetName ? { targetName: target.targetName } : {}),
     ...(target.thisConnection ? { thisConnection: true } : {}),
   };
 }
 
 /** Where a limit's runs meet this connection: its own key, the surface it counts as, or the whole wallet. */
-function connectionNote(target: ResolvedTarget): string | null {
+function connectionNote(target: LimitTarget): string | null {
   if (target.scope === 'project' && target.thisConnection) {
     return 'This is the key this connection uses: once the limit is used up, this connection\'s runs stop too until it resets.';
   }
@@ -212,16 +236,16 @@ async function locate(client: WiroClient, args: Args, list: LimitList, signal: A
   if (args.limit_guid) {
     const row = list.limits.find(candidate => candidate.guid === args.limit_guid);
     if (!row) return `No limit with limit_guid ${quotedSpan(args.limit_guid)} is in this workspace.`;
-    const fields = (['member', 'project', 'surface', 'agent'] as const).filter(field => args[field] !== undefined);
+    const fields = (['member', 'group', 'project', 'surface', 'agent'] as const).filter(field => args[field] !== undefined);
     const conflict = (args.scope !== undefined && args.scope !== row.scope)
       || (args.period !== undefined && args.period !== row.period)
       || fields.some(field => field !== row.scope
         || (!sameTarget(String(args[field]).trim(), row.target) && !sameTarget(String(args[field]).trim(), row.targetName ?? '')));
     if (conflict) {
       throw inputError(`limit_guid already names ${limitPhrase(row, targetText(row, list.workspace.kind))}: leave out scope, `
-        + 'its target and period, or name the same ones. To add a limit of the other period, name scope and target with that period instead.');
+        + `its target and period, or name the same ones.${row.scope === 'group' ? '' : ' To add a limit of the other period, name scope and target with that period instead.'}`);
     }
-    const target: ResolvedTarget = {
+    const target: LimitTarget = {
       scope: row.scope,
       target: row.target,
       ...(row.targetName ? { targetName: row.targetName } : {}),
@@ -231,8 +255,20 @@ async function locate(client: WiroClient, args: Args, list: LimitList, signal: A
     return { target, period: row.period, existing: row, other };
   }
 
-  const scope = args.scope as ControlScope;
-  let target: ResolvedTarget;
+  const scope = args.scope as LimitScope;
+  if (scope === 'group') {
+    if (list.workspace.kind === 'personal') throw inputError('Departments exist only in a team workspace, and the connected project is personal.');
+    const name = oneLine(args.group as string);
+    const existing = findDepartment(list.limits, name) ?? null;
+    if (!existing && isUuid(name)) return `No department with guid ${quotedSpan(name)} is in this team.`;
+    return {
+      target: { scope, target: existing?.target ?? '', targetName: existing?.targetName ?? name, thisConnection: false },
+      period: 'month',
+      existing,
+      other: null,
+    };
+  }
+  let target: LimitTarget;
   try {
     target = await resolveTarget(client, { ...args, scope }, list, signal);
   } catch (error) {
@@ -286,15 +322,47 @@ async function setLimit(client: WiroClient, args: Args, list: LimitList, signal:
   if (typeof located === 'string') throw inputError(`${located} get_controls lists the limits with their guids.`);
   const { target, period, other } = located;
   const covers = () => targetText(target, workspace.kind);
+  const isDepartment = target.scope === 'group';
+  if (!isDepartment) {
+    const field = DEPARTMENT_FIELDS.find(name => args[name] !== undefined);
+    if (field) throw inputError(`\`${field}\` goes with a department, and limit_guid names ${limitPhrase(located.existing as LimitRow, covers())}.`);
+  }
+  if (!located.existing && isDepartment && (args.amount_usd === undefined || !args.add_members || args.new_name !== undefined || args.remove_members)) {
+    throw inputError(newDepartmentText(target.targetName as string, list.limits));
+  }
   // Only the alert given: the limit keeps its amount.
   if (args.amount_usd === undefined && !located.existing) {
     throw inputError(`There is no ${periodWord(period)} limit for ${covers()} yet, so set needs amount_usd: the limit in USD.`);
   }
-  const amount = args.amount_usd !== undefined ? cents(args.amount_usd) : (located.existing as LimitRow).amountUsd;
-  const alert = args.alert_percent !== undefined ? args.alert_percent : located.existing ? located.existing.alertPercent : DEFAULT_ALERT;
+  let people: DepartmentPeople | null;
+  try {
+    people = isDepartment ? await departmentPeople(client, args, workspace, signal) : null;
+  } catch (error) {
+    if (signal.aborted) throw error;
+    throw inputError(errorText(error));
+  }
+
+  /** What Set would get, from the limit as it is: what the call leaves out stays. */
+  const changeOf = (row: LimitRow | null) => {
+    const amount = args.amount_usd !== undefined ? cents(args.amount_usd) : (row as LimitRow).amountUsd;
+    const alert = args.alert_percent !== undefined ? args.alert_percent : row ? row.alertPercent : DEFAULT_ALERT;
+    let department: DepartmentDraft | null;
+    try {
+      department = people ? departmentDraft(row, args.new_name !== undefined ? oneLine(args.new_name) : target.targetName as string, people) : null;
+    } catch (error) {
+      throw inputError(errorText(error));
+    }
+    const body = { scope: target.scope, target: target.target, period, amountusd: amount, alertpct: alert, ...(department?.body ?? {}) };
+    return { amount, alert, department, body };
+  };
+  let change = changeOf(located.existing);
+  const isSet = (row: LimitRow) => sameLimit(row, change.amount, change.alert) && Object.keys(change.department?.body ?? {}).length === 0;
 
   const unchanged = (row: LimitRow) => {
-    const message = `${capitalized(limitPhrase(row, covers()))} is already set, with ${alertText(row.alertPercent)}. ${NOTHING_CHANGED}`;
+    const notes = change.department?.notes ?? [];
+    const message = isDepartment
+      ? `${capitalized(covers())} is like that already: ${amountPerPeriod(row.amountUsd, row.period)}, ${alertText(row.alertPercent)}, ${memberCount(row.members?.length ?? 0)}. ${NOTHING_CHANGED}`
+      : `${capitalized(limitPhrase(row, covers()))} is already set, with ${alertText(row.alertPercent)}. ${NOTHING_CHANGED}`;
     return result({
       action: 'set',
       outcome: 'unchanged' satisfies Outcome,
@@ -304,30 +372,44 @@ async function setLimit(client: WiroClient, args: Args, list: LimitList, signal:
       before: limitView(row, caller),
       after: limitView(row, caller),
       warnings: [],
-      notes: [],
+      notes,
       message,
       dashboardUrl,
-    }, ['## Nothing to change', '', message]);
+    }, ['## Nothing to change', '', message, ...bullets([], notes)]);
   };
-  if (located.existing && sameLimit(located.existing, amount, alert)) return unchanged(located.existing);
+  if (located.existing && isSet(located.existing)) return unchanged(located.existing);
 
-  const body = { scope: target.scope, target: target.target, period, amountusd: amount, alertpct: alert };
-  const preview = await previewLimit(client, body, workspace, signal);
+  let preview = await previewLimit(client, change.body, workspace, signal);
   // The preview reads the limit afresh, so its answer wins over the list read before it.
-  const before = preview.existing !== undefined ? preview.existing : located.existing;
+  let before = preview.existing !== undefined ? preview.existing : located.existing;
+  if (isDepartment && before && versionOf(before) !== versionOf(located.existing)) {
+    // Someone changed the department between the two reads: the change is made again from how it is now, so that the
+    // people they put in it stay.
+    change = changeOf(before);
+    if (isSet(before)) return unchanged(before);
+    preview = await previewLimit(client, change.body, workspace, signal);
+    before = preview.existing !== undefined ? preview.existing : before;
+  }
   if (!target.targetName && (preview.limit.targetName || before?.targetName)) target.targetName = preview.limit.targetName ?? before?.targetName;
-  if (before && sameLimit(before, amount, alert)) return unchanged(before);
+  if (before && isSet(before)) return unchanged(before);
   const after = preview.limit;
+  const { amount, alert, department } = change;
 
   const version = versionOf(before);
-  const id = summaryId(client, { tool: 'manage_spend_limit', action: 'set', ...body, version });
+  const id = summaryId(client, {
+    tool: 'manage_spend_limit',
+    action: 'set',
+    ...change.body,
+    ...(department?.body.members ? { members: [...department.body.members].sort() } : {}),
+    version,
+  });
   const nextAction = {
     tool: 'manage_spend_limit',
     arguments: {
       action: 'set',
-      scope: target.scope,
-      ...targetArgument(target.scope, target.target),
-      period,
+      ...(department
+        ? departmentArguments(before, target, department)
+        : { scope: target.scope, ...targetArgument(target.scope, target.target), period }),
       amount_usd: amount,
       alert_percent: alert,
       confirm: true,
@@ -347,6 +429,8 @@ async function setLimit(client: WiroClient, args: Args, list: LimitList, signal:
   const notes: string[] = [];
   if (args.amount_usd !== undefined && Math.abs(args.amount_usd - amount) > 1e-9) notes.push(`The amount is rounded to cents: ${usd(amount)}.`);
   if (args.amount_usd === undefined) notes.push(`The amount stays ${usd(amount)}.`);
+  const departmentDiff = department ? departmentChange(before, after) : null;
+  if (department && departmentDiff) notes.push(...peopleNotes(before, after, departmentDiff, list.limits), ...department.notes);
   if (!before && after.periodStart) {
     notes.push(`It counts all of this ${period}'s spending since ${utcText(after.periodStart)}, also what was spent before the limit was set.`);
   }
@@ -359,13 +443,18 @@ async function setLimit(client: WiroClient, args: Args, list: LimitList, signal:
   if (state !== 'confirmed') {
     const changedSinceSummary = state === 'changed';
     const lead = confirmLead(state, 'limit');
-    const message = lead ?? `Set ${amountPerPeriod(amount, period)} for ${covers()}? Nothing has changed yet.`;
+    const question = departmentDiff
+      ? departmentQuestion(target.targetName as string, before, after, departmentDiff)
+      : `Set ${amountPerPeriod(amount, period)} for ${covers()}?`;
+    const message = lead ?? `${question} Nothing has changed yet.`;
+    const heading = !isDepartment ? 'Set a spend limit' : before ? 'Change a department' : 'Make a department';
     const lines = [
-      changedSinceSummary ? '## The limit changed since the summary (nothing saved)' : '## Set a spend limit? (nothing changed yet)',
+      changedSinceSummary ? '## The limit changed since the summary (nothing saved)' : `## ${heading}? (nothing changed yet)`,
       '',
       ...(lead ? [lead, ''] : []),
       `**Covers:** ${covers()}`,
-      `**Before:** ${before ? `${amountPerPeriod(before.amountUsd, before.period)}, ${alertText(before.alertPercent)}` : `no ${periodWord(period)} limit`}`,
+      ...(departmentDiff ? departmentLines(before, after, departmentDiff) : []),
+      `**Before:** ${before ? `${amountPerPeriod(before.amountUsd, before.period)}, ${alertText(before.alertPercent)}` : isDepartment ? 'no such department' : `no ${periodWord(period)} limit`}`,
       `**After:** ${amountPerPeriod(amount, period)}, ${alertText(alert)}`,
       `**${soFarLabel(period)}:** ${spendingText(after)}; ${resetText(after)}`,
       emailLine(alert, recipients),
@@ -396,7 +485,7 @@ async function setLimit(client: WiroClient, args: Args, list: LimitList, signal:
   let saved: ApiEnvelope & { limit?: unknown };
   try {
     saved = requireApiSuccess(
-      await client.post<ApiEnvelope & { limit?: unknown }>('/SpendLimit/Set', body, signal),
+      await client.post<ApiEnvelope & { limit?: unknown }>('/SpendLimit/Set', change.body, signal),
       'The limit could not be saved.',
     );
   } catch (error) {
@@ -404,6 +493,11 @@ async function setLimit(client: WiroClient, args: Args, list: LimitList, signal:
     throw changeFailure(error, 'spend-limits', SET_UNKNOWN, workspace);
   }
   const row = (isPlainObject(saved.limit) ? toLimitRow(saved.limit) : null) ?? after;
+  if (isDepartment) {
+    // A new department has its guid now, and a renamed one its new name.
+    target.target = row.target || target.target;
+    target.targetName = row.targetName ?? target.targetName;
+  }
   const message = `Saved: ${amountPerPeriod(row.amountUsd, row.period)} for ${covers()}, ${alertText(row.alertPercent)}.`;
   const savedNotes = [target.scope === 'agent' ? AGENT_APPLIES_NOTE : APPLIES_NOTE, ...(connection ? [connection] : [])];
   return result({
@@ -421,20 +515,33 @@ async function setLimit(client: WiroClient, args: Args, list: LimitList, signal:
     message,
     dashboardUrl,
   }, [
-    '## Spend limit saved',
+    isDepartment ? '## Department saved' : '## Spend limit saved',
     '',
     `**Covers:** ${covers()}`,
+    ...(row.members ? [`**Members:** ${row.members.length}: ${peopleText(row.members)}`] : []),
     `**Limit:** ${amountPerPeriod(row.amountUsd, row.period)}, ${alertText(row.alertPercent)}`,
     `**${soFarLabel(row.period)}:** ${spendingText(row)}; ${resetText(row)}`,
     ...bullets(isUsedUp(row) ? [`It is used up already: new work it covers is refused until it ${resetText(row)}.`] : [], savedNotes),
   ]);
 }
 
-/** The limits that still apply once one is removed: its target's other period and the whole wallet's. */
+/** What a confirmed change of a department repeats: its guid once it has one, and only what changes. */
+function departmentArguments(before: LimitRow | null, target: LimitTarget, draft: DepartmentDraft): Record<string, unknown> {
+  return {
+    ...(before?.guid ? { limit_guid: before.guid } : { scope: 'group', group: target.targetName }),
+    ...(before && draft.body.name !== undefined ? { new_name: draft.body.name } : {}),
+    ...(draft.joining.length > 0 ? { add_members: draft.joining.map(person => person.uuid) } : {}),
+    ...(draft.leaving.length > 0 ? { remove_members: draft.leaving.map(person => person.uuid) } : {}),
+  };
+}
+
+/** The limits that still apply once one is removed: its target's other period, a member's departments and the whole wallet's. */
 function stillApplyNote(row: LimitRow, list: LimitList): string | null {
   const kind = list.workspace.kind;
   const others = list.limits.filter(candidate => candidate !== row && candidate.guid !== row.guid
-    && ((candidate.scope === row.scope && sameTarget(candidate.target, row.target)) || (candidate.scope === 'account' && row.scope !== 'account')));
+    && ((candidate.scope === row.scope && sameTarget(candidate.target, row.target))
+      || (row.scope === 'member' && candidate.members?.some(member => sameTarget(member.uuid, row.target)))
+      || (candidate.scope === 'account' && row.scope !== 'account')));
   if (others.length === 0) return null;
   return `Still in place: ${others.map(candidate => limitPhrase(candidate, targetText(candidate, kind))).join('; ')}.`;
 }
@@ -458,11 +565,19 @@ async function removeLimit(client: WiroClient, args: Args, list: LimitList, sign
   if (typeof located === 'string') return nothing(`${located} It may be removed already; get_controls lists the limits. ${NOTHING_CHANGED}`);
   const row = located.existing;
   const covers = targetText(located.target, workspace.kind);
-  if (!row) return nothing(`There is no ${periodWord(located.period)} limit for ${covers}, so there is nothing to remove. ${NOTHING_CHANGED}`);
+  if (!row) {
+    return nothing(located.target.scope === 'group'
+      ? `There is no ${covers} in this team, so there is nothing to delete. ${NOTHING_CHANGED}`
+      : `There is no ${periodWord(located.period)} limit for ${covers}, so there is nothing to remove. ${NOTHING_CHANGED}`);
+  }
   if (!row.guid) throw inputError('Wiro did not give this limit\'s guid, so it cannot be removed here. It can be removed on the Spend Limits page of the Wiro dashboard.');
 
   const stillApply = stillApplyNote(row, list);
-  const notes = [...(stillApply ? [stillApply] : [])];
+  // A department is its limit, so it goes with it.
+  const departmentGoes = row.scope === 'group'
+    ? [`The department is deleted with its limit. Its ${memberCount(row.members?.length ?? 0)} ${row.members?.length === 1 ? 'stays' : 'stay'} in the team.`]
+    : [];
+  const notes = [...departmentGoes, ...(stillApply ? [stillApply] : [])];
   const version = versionOf(row);
   const id = summaryId(client, { tool: 'manage_spend_limit', action: 'remove', guid: row.guid, version });
   const state = confirmState(args, version, id);
@@ -491,10 +606,13 @@ async function removeLimit(client: WiroClient, args: Args, list: LimitList, sign
       dashboardUrl,
       nextAction,
     }, [
-      changedSinceSummary ? '## The limit changed since the summary (nothing removed)' : '## Remove a spend limit? (nothing changed yet)',
+      changedSinceSummary
+        ? '## The limit changed since the summary (nothing removed)'
+        : `## ${row.scope === 'group' ? 'Delete a department' : 'Remove a spend limit'}? (nothing changed yet)`,
       '',
       ...(lead ? [lead, ''] : []),
       `**Limit:** ${limitPhrase(row, covers)}, ${alertText(row.alertPercent)}`,
+      ...(row.members ? [`**Members:** ${row.members.length}: ${peopleText(row.members)}`] : []),
       `**${soFarLabel(row.period)}:** ${spendingText(row)}; ${resetText(row)}`,
       ...bullets([], notes),
       '',
@@ -512,7 +630,7 @@ async function removeLimit(client: WiroClient, args: Args, list: LimitList, sign
     }
     throw changeFailure(error, 'spend-limits', REMOVE_UNKNOWN, workspace);
   }
-  const removedNotes = ['Work it refused can start again at once.', ...(stillApply ? [stillApply] : [])];
+  const removedNotes = ['Work it refused can start again at once.', ...departmentGoes, ...(stillApply ? [stillApply] : [])];
   const message = `Removed ${limitPhrase(row, covers)}.`;
   return result({
     action: 'remove',
@@ -526,26 +644,34 @@ async function removeLimit(client: WiroClient, args: Args, list: LimitList, sign
     notes: removedNotes,
     message,
     dashboardUrl,
-  }, ['## Spend limit removed', '', message, ...bullets([], removedNotes)]);
+  }, [row.scope === 'group' ? '## Department deleted' : '## Spend limit removed', '', message, ...bullets([], removedNotes)]);
 }
 
 /** Refusals that need no call: arguments that do not fit together. */
 function checkArguments(args: Args): void {
-  if (args.action === 'set' && args.amount_usd === undefined && args.alert_percent === undefined) {
+  const departmentField = DEPARTMENT_FIELDS.find(field => args[field] !== undefined);
+  if (args.action === 'set' && args.amount_usd === undefined && args.alert_percent === undefined && !departmentField) {
     throw inputError('set needs amount_usd (the limit in USD), or alert_percent alone to change only the alert of a limit that exists.');
   }
   if (args.action === 'set' && args.amount_usd !== undefined && cents(args.amount_usd) < 0.01) throw inputError('amount_usd must be at least $0.01.');
   if (args.action === 'remove' && (args.amount_usd !== undefined || args.alert_percent !== undefined)) {
     throw inputError('remove takes no amount_usd or alert_percent.');
   }
+  if (args.action === 'remove' && departmentField) {
+    throw inputError(`remove deletes a whole limit, and a department with it, so it takes no \`${departmentField}\`. To take people out of a department, use action set with remove_members.`);
+  }
   if (!args.limit_guid && !args.scope) {
-    throw inputError('Name the limit: scope with its target (member, project, surface or agent), or limit_guid from get_controls.');
+    throw inputError('Name the limit: scope with its target (member, group, project, surface or agent), or limit_guid from get_controls.');
   }
   try {
     if (!args.limit_guid) checkTargetArguments(args);
   } catch (error) {
     throw inputError(errorText(error));
   }
+  if (!args.limit_guid && args.scope !== 'group' && departmentField) {
+    throw inputError(`\`${departmentField}\` goes with a department: scope group, with its name in \`group\`.`);
+  }
+  if (args.scope === 'group' && args.period === 'day') throw inputError('A department\'s limit is for a month: leave out period.');
 }
 
 export function registerManageSpendLimit(server: McpServer, client: WiroClient): void {
@@ -555,8 +681,10 @@ export function registerManageSpendLimit(server: McpServer, client: WiroClient):
       title: 'Set or remove a Wiro spend limit',
       description: 'Set (add or change) or remove one spend limit of the connected project\'s workspace: a monthly or '
         + 'daily USD cap on the whole wallet (account), one team member, one API key (project), one way in (surface) or one '
-        + 'agent. A limit counts the whole period in UTC, also what was spent before it was set, and once it is reached new '
-        + 'work it covers is refused with error code 93. Each target can have one monthly and one daily limit. Only the '
+        + 'agent, or the monthly amount that a department (group: some of a team\'s members under a name) shares. A limit '
+        + 'counts the whole period in UTC, also what was spent before it was set, and once it is reached new work it '
+        + 'covers is refused with error code 93. Each target can have one monthly and one daily limit. A department has one '
+        + 'monthly limit: set makes a department or changes its amount, name and members, and remove deletes it. Only the '
         + 'account owner, a team admin or the organization\'s owner can change limits; for anyone else this changes nothing. '
         + 'Without `confirm: true` it returns a change summary: what the limit covers, its value before and after, what was '
         + 'spent this period and when it resets. Show it, wait for a clear yes, then repeat the call exactly as its '
@@ -564,11 +692,19 @@ export function registerManageSpendLimit(server: McpServer, client: WiroClient):
         + 'new summary comes back. To change only the alert, give limit_guid and alert_percent.',
       inputSchema: strictInput({
         action: z.enum(['set', 'remove'])
-          .describe('set adds a limit, or changes the one with the same scope, target and period; remove deletes one.'),
-        scope: z.enum(CONTROL_SCOPES).optional()
-          .describe('What the limit caps: account (the whole wallet), member (one team member), project (one API key), surface (one way in) or agent (one deployed agent). Needed unless limit_guid names the limit.'),
+          .describe('set adds a limit, or changes the one with the same scope, target and period; remove deletes one, a department with it.'),
+        scope: z.enum(LIMIT_SCOPES).optional()
+          .describe('What the limit caps: account (the whole wallet), member (one team member), group (a department: some of a team\'s members, who share the amount), project (one API key), surface (one way in) or agent (one deployed agent). Needed unless limit_guid names the limit.'),
         member: z.string().trim().min(1).max(320).optional()
           .describe('Scope member, teams only: the member, by e-mail or user id.'),
+        group: z.string().trim().min(1).max(DEPARTMENT_NAME_MAX).optional()
+          .describe('Scope group, teams only: the department, by name or guid. set with a name the team does not have makes a new department, which needs amount_usd and add_members.'),
+        new_name: z.string().trim().min(1).max(DEPARTMENT_NAME_MAX).optional()
+          .describe('set, a department that exists: its new name.'),
+        add_members: z.array(z.string().trim().min(1).max(320)).min(1).max(DEPARTMENT_MEMBERS_MAX).optional()
+          .describe('set, a department: the team members to put in it, by e-mail or user id. Those already in it stay.'),
+        remove_members: z.array(z.string().trim().min(1).max(320)).min(1).max(DEPARTMENT_MEMBERS_MAX).optional()
+          .describe('set, a department: the members to take out of it, by e-mail or user id.'),
         project: z.string().trim().min(1).max(200).optional()
           .describe('Scope project: the API key\'s project, by id or exact name. Left out, this connection\'s own key.'),
         surface: z.enum(SURFACES).optional()
@@ -576,9 +712,9 @@ export function registerManageSpendLimit(server: McpServer, client: WiroClient):
         agent: z.string().trim().min(1).max(200).optional()
           .describe('Scope agent: the deployed agent, by name or guid.'),
         period: z.enum(PERIODS).optional()
-          .describe('month (from the 1st, 00:00 UTC) or day (from 00:00 UTC). Left out, the period of the target\'s only limit, and month for a new one.'),
+          .describe('month (from the 1st, 00:00 UTC) or day (from 00:00 UTC). Left out, the period of the target\'s only limit, and month for a new one. A department has a month only.'),
         amount_usd: z.number().positive().max(MAX_AMOUNT_USD).optional()
-          .describe('set: the limit in USD, at least 0.01, rounded to cents. Left out with alert_percent, a limit keeps its amount.'),
+          .describe('set: the limit in USD, at least 0.01, rounded to cents. Left out, a limit that exists keeps its amount.'),
         alert_percent: z.union([z.literal(50), z.literal(80), z.literal(90)]).nullable().optional()
           .describe('set: when the alert email goes out, at 50, 80 or 90 percent of the limit; null for no alert. Left out, a limit keeps its alert, and a new one gets 80.'),
         limit_guid: z.string().trim().min(1).max(64).optional()

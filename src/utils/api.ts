@@ -90,7 +90,7 @@ export const SPEND_LIMITS_URL = 'https://wiro.ai/panel/controls/spend-limits';
 /** The Model Access page of the Wiro dashboard. */
 export const MODEL_ACCESS_URL = 'https://wiro.ai/panel/controls/model-access';
 
-/** Wiro's code for a spend limit that refused work: the wallet's, a team member's, an API key's, a surface's or an agent's. */
+/** Wiro's code for a spend limit that refused work: the wallet's, a team member's, a department's, an API key's, a surface's or an agent's. */
 export const SPEND_LIMIT_CODE = 93;
 
 /**
