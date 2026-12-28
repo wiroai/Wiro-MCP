@@ -46,6 +46,7 @@ const NON_TOOL_IDENTIFIERS = new Set([
   'past_due',
   // Arguments of the controls tools.
   'amount_usd', 'alert_percent', 'everything_else', 'limit_guid',
+  'add_members', 'remove_members', 'new_name',
   // The event a realtime session gets when a spend limit ends it, and its reason.
   'task_session_stopped', 'spend_limit',
   // run_model's and send_agent_message's PII Protection argument.

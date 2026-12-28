@@ -3,6 +3,28 @@
 Notable changes to `@wiro-ai/wiro-mcp`. Releases before 2.0.0 are described on the
 [GitHub Releases](https://github.com/wiroai/Wiro-MCP/releases) page.
 
+## 2.13.0 (2026-12-28)
+
+### Added
+
+- Departments. Some of a team's members, under a name, share one monthly spend limit, and `manage_spend_limit` makes,
+  changes and deletes them with `scope` group.
+  - `group` names the department. `set` with a name the team does not have makes a new one from `amount_usd` and
+    `add_members`; with the name of one that exists it changes what is given and keeps the rest. `remove` deletes the
+    department and its limit, and its people stay in the team.
+  - `add_members` and `remove_members` take e-mails or user ids, and `new_name` renames it. There is no argument for the
+    whole list of people, so nobody is dropped by being left out of one.
+  - The change summary names who joins, who leaves and who is in it afterwards, with what they spent together this month.
+    When someone else changed the department in between, their change stays.
+- `get_controls` and `get_account` list a team's departments, `get_controls` with their people and what each of them
+  spent. They come in `departments`, apart from `spendLimits`, so a client that listed an earlier version keeps working.
+  Both left a department's limit out until now.
+- The `controls` playbook explains departments and has a recipe for a department's shared budget.
+
+### Changed
+
+- Removing a member's own spend limit names the limits of their departments among those that still apply.
+
 ## 2.12.0 (2026-12-25)
 
 ### Added
