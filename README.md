@@ -430,8 +430,8 @@ Workflow Agent, and what you published. Every rule that applies to a run counts,
 shortest time wins. Agents, Studio and the Workflow Agent keep the content of their runs at
 least 3 days, so that they can finish their work. A rule for the whole wallet also deletes
 older records every night: the chats and activity log of deployed agents, never sooner than
-after 30 days, and in a team its Wiro Enterprise records, never sooner than after 7 days. A
-model's provider keeps its own copy by its own rules.
+after 30 days, and in a team what Wiro's own apps keep for its admins, never sooner than after
+7 days. A model's provider keeps its own copy by its own rules.
 
 A PII Protection rule makes every text model run it covers hide personal data from the model,
 as `pii_protection` `"ai"` does, whatever the run itself asks for: the runs of the whole

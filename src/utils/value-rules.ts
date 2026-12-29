@@ -89,11 +89,11 @@ const RECORDS = [
   },
   {
     kind: 'team',
-    // What a team's members do in Wiro Enterprise, as it is kept for the team's admins: chats, log, requests, shared chats.
+    // What a team's members do in Wiro's own apps, as it is kept for the team's admins: chats, log, requests, group chats.
     covers: (rule: RuleTarget) => rule.scope === 'account' || (rule.scope === 'surface' && rule.target === 'apps'),
     teamOnly: true,
     leastDays: 7,
-    what: () => 'the team\'s Wiro Enterprise records',
+    what: () => 'the team\'s records in Wiro\'s apps',
   },
 ] as const;
 
