@@ -699,9 +699,9 @@ Where to see costs afterwards:
 
 ## Teams
 
-- A team's spend limits and Model Access rules can also cover one member. For a member's limit or rule, the member is the person who created the connected project.
+- A team's limits and rules (Spend Limits, Model Access, Data Retention, PII Protection) can also cover one member. For a member's limit or rule, the member is the person who created the connected project.
 - A team can also have departments: some of its members, under a name, share one monthly spend limit. When a department's limit is used up, new work of everyone in it is refused.
-- Only a team admin or the organization's owner can change a team's spend limits and Model Access rules; other members can read them, their own included.
+- Only a team admin or the organization's owner can change a team's limits and rules; other members can read them, their own included.
 - Only team admins can deploy the team's agents, and only team admins or the person who deployed an agent can pay for or change it (for payments also the organization's owner). That refusal is final for this connection: a team admin can do it or grant admin rights.
 
 ## Estimates and quotes
@@ -807,7 +807,7 @@ To restrict one API key, give it its own limit or rule: that follows the key on 
 - Every rule that applies to a run counts, and the shortest time wins, so "5 minutes for everything, but keep one project" is not possible: give the short time to the others one by one instead.
 - Agents, Studio and the Workflow Agent keep the content of their runs at least 3 days, so that they can finish their work. The steps of a workflow go together, counted from the end of the whole run, and so do the runs of a comparison on wiro.ai, counted from the end of its last run.
 - Two more kinds of records go by their own age, every night: the chats and activity log of deployed agents (a rule on \`account\`, on one \`agent\` or on the \`agent\` surface; never sooner than 30 days, and the log never later than 180) and, in a team, what Wiro's own apps keep for its admins: copies of its members' chats, the apps' log, requests and group chats (a rule on \`account\` or on the \`apps\` surface; never sooner than 7 days). Those from before the rule go too.
-- A new rule counts for runs that start after it. \`earlier\` true also deletes the content of finished runs it covers, each once its time is up. Set it only when the user asked for earlier runs too: deleted content cannot be brought back.
+- A new rule counts for runs that start after it. \`earlier\` true also deletes the content of finished runs it covers, each once its time is up. Set it only when the user asked for earlier runs too: deleted content cannot be brought back. Most runs from before November 2026 do not say which surface they came from, so a rule for one surface leaves them alone; a rule for the account or a project covers them.
 - A longer time, or a removed rule, also holds for runs that still wait for their time. A shorter one counts for them only with \`earlier\`.
 - A model's provider, such as OpenAI or Google, keeps its own copy by its own rules. Never tell the user that no copy is left anywhere.
 - A result says how long its content stays. Once it is deleted, the result, \`list_tasks\` and \`list_workflow_runs\` say so: the run did its job, and its cost stands.
