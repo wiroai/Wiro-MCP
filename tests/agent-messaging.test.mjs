@@ -1757,6 +1757,48 @@ test('Workflow Agent history summarizes workflows but never runs list requests',
   });
 });
 
+test('a deleted attachment still names its file, for each kind of agent and for a client that listed an earlier version', async () => {
+  const row = messageRow({
+    status: 'agent_end',
+    response: 'Done.',
+    tokencost: '3',
+    endedat: '1010',
+    attachments: [
+      { ordinal: 1, mentionLabel: '@File 1', url: 'https://cdn1.wiro.ai/a/notes.pdf', name: 'notes.pdf', type: 'application/pdf', size: 10 },
+      { ordinal: 2, mentionLabel: '@Image 1', url: null, name: 'floor `plan`.png', type: 'image/png', size: 20, deleted: true },
+    ],
+  });
+  const routes = { '/Task/List': { result: true, errors: [], tasklist: [], total: 0 } };
+  for (const base of ['UserAgent', 'Studio', 'StudioWorkflow']) {
+    routes[`/${base}/Message/Detail`] = { result: true, errors: [], data: row };
+    routes[`/${base}/Message/History`] = { result: true, errors: [], data: { hasmore: false, messages: [row] } };
+  }
+  await withClient(fakeClient(routes), async client => {
+    const { tools } = await client.listTools();
+    const earlier = structuredClone(tools);
+    for (const tool of earlier) {
+      const { message, messages } = tool.outputSchema?.properties ?? {};
+      const file = (message ?? messages?.items)?.properties?.attachments?.items;
+      if (file) file.additionalProperties = false;
+    }
+    for (const listing of [tools, earlier]) {
+      client.cacheToolMetadata(listing);
+      for (const agent of ['agent-guid-1', 'studio', 'workflow-agent']) {
+        const detail = await client.callTool({ name: 'get_agent_message', arguments: { agent, session: 'mcp-abc', message_id: 'msg-1', wait_seconds: 0 } });
+        const history = await client.callTool({ name: 'get_agent_conversation', arguments: { agent, session: 'mcp-abc' } });
+        for (const [result, message] of [[detail, detail.structuredContent?.message], [history, history.structuredContent?.messages?.[0]]]) {
+          assert.notEqual(result.isError, true, textOf(result));
+          assert.deepEqual(message.attachments, [
+            { url: 'https://cdn1.wiro.ai/a/notes.pdf', name: 'notes.pdf', type: 'application/pdf' },
+            { url: '', name: 'floor `plan`.png', type: 'image/png' },
+          ]);
+          assert.ok(textOf(result).split('\n').includes('**Attached files deleted since:** ``floor `plan`.png``'), textOf(result));
+        }
+      }
+    }
+  });
+});
+
 test('the messaging tools advertise output schemas, annotations and plain public copy', async () => {
   const names = [
     'send_agent_message',

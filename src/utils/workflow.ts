@@ -10,6 +10,7 @@ import {
 import { formatPrice } from './format.js';
 import { listedAddress, type MediaItem } from './media.js';
 import { oneLine, quotedBlock, quotedSpan, quotedSubItem } from './quoted-text.js';
+import { CONTENT_DELETED, deletedRunText, keptRunText, runRetention, type RunRetention } from './retention.js';
 import { contentWarnings } from './run-warnings.js';
 
 // Workflow rows and runs as the Wiro API returns them, projected to what an
@@ -526,6 +527,7 @@ export const runStepSchema = z.object({
   error: z.string().optional(),
 });
 
+// Loose, as runOutputItemSchema is: a client that lists this version takes a key a later version adds to a run.
 export const workflowRunSchema = z.object({
   workflowtoken: z.string(),
   workflowSlug: z.string().optional(),
@@ -552,16 +554,20 @@ export const workflowRunSchema = z.object({
     running: z.number(),
     completed: z.number(),
   }),
-});
+}).loose();
 
-export type WorkflowRun = z.infer<typeof workflowRunSchema>;
+/** A run as this server reads it. How long its content stays shows in the text only (structuredWorkflowRun). */
+export type WorkflowRun = z.infer<typeof workflowRunSchema> & { retention?: RunRetention };
 
 /**
  * A run as a result's structured content gives it: its output items without an LLM step's warnings, and without an
- * item that held only warnings. A client keeps the output schema it listed, and an item listed before this version
- * refused a key it did not know, so this version shows them in the text only.
+ * item that held only warnings, and the run without what a Data Retention rule does to it. A client keeps the output
+ * schema it listed, and one listed before these objects were loose refuses a key it does not know, so those show in
+ * the text only. A run whose content was deleted says so here in the reasons of its unresolvedOutputs.
  */
-export function structuredWorkflowRun(run: WorkflowRun): WorkflowRun {
+export function structuredWorkflowRun(full: WorkflowRun): WorkflowRun {
+  const { retention, ...rest } = full;
+  const run = retention ? rest : full;
   const fields = Object.entries(run.outputs);
   if (!fields.some(([, items]) => items.some(item => Object.hasOwn(item, 'warnings')))) return run;
   const outputs: WorkflowRun['outputs'] = {};
@@ -704,13 +710,24 @@ export function resolveRunOutputs(
   return { outputs, unresolved };
 }
 
+/** The outputs of a run whose content was deleted: none, and each field says why. */
+function deletedRunOutputs(contents: unknown): ReturnType<typeof resolveRunOutputs> {
+  const fields = Object.keys(workflowOutputs(contents));
+  const reason = 'A Data Retention rule deleted the content of this run';
+  return { outputs: {}, unresolved: (fields.length > 0 ? fields : ['outputs']).map(field => ({ field, reason })) };
+}
+
 export function toWorkflowRun(
   run: Record<string, unknown>,
   nodes: Array<Record<string, unknown>>,
 ): WorkflowRun {
   const status = asString(run.status) ?? 'running';
   const terminal = isRunTerminal(status);
-  const resolved = terminal ? resolveRunOutputs(run.contents, nodes) : { outputs: {}, unresolved: [] };
+  const retention = runRetention(run);
+  const deleted = retention.deletedAt !== undefined;
+  const resolved = deleted
+    ? deletedRunOutputs(run.contents)
+    : terminal ? resolveRunOutputs(run.contents, nodes) : { outputs: {}, unresolved: [] };
   const counts = { failed: 0, aborted: 0, cancelled: 0, pending: 0, running: 0, completed: 0 };
   const steps: WorkflowRun['steps'] = [];
   for (const node of nodes) {
@@ -733,7 +750,8 @@ export function toWorkflowRun(
     ...(asString(run.workflowslug) ? { workflowSlug: asString(run.workflowslug) } : {}),
     status,
     ...(asString(run.outcome) ? { outcome: asString(run.outcome) } : {}),
-    canResume: run.canresume === true,
+    // What a resume would go on with is gone with the run's content.
+    canResume: run.canresume === true && !deleted,
     ...(run.graphmasked === true ? { graphMasked: true } : {}),
     ...(run.breakpointnodeid !== undefined ? { breakpointNodeId: asString(run.breakpointnodeid) ?? null } : {}),
     ...(msToIso(run.startedAt) ? { startedAt: msToIso(run.startedAt) } : {}),
@@ -747,6 +765,7 @@ export function toWorkflowRun(
     ...(resolved.unresolved.length > 0 ? { unresolvedOutputs: resolved.unresolved } : {}),
     steps,
     counts,
+    ...(deleted || retention.keepSeconds !== undefined ? { retention } : {}),
   };
 }
 
@@ -762,7 +781,8 @@ export function runMediaItems(run: WorkflowRun): MediaItem[] {
 
 export function formatWorkflowRun(run: WorkflowRun): string {
   const lines: string[] = ['## Workflow Run', ''];
-  lines.push(`**Status:** ${run.status}`);
+  const { deletedAt, keepSeconds } = run.retention ?? {};
+  lines.push(`**Status:** ${run.status}${deletedAt === undefined ? '' : `; ${CONTENT_DELETED}`}`);
   lines.push(`**Run token:** \`${run.workflowtoken}\``);
   if (run.workflowSlug) lines.push(`**Workflow:** ${workflowUrl(run.workflowSlug)}`);
   if (run.elapsedSeconds !== undefined) lines.push(`**Duration:** ${run.elapsedSeconds}s`);
@@ -771,8 +791,12 @@ export function formatWorkflowRun(run: WorkflowRun): string {
   } else if (run.listPriceUsd !== undefined && run.listPriceUsd !== null) {
     lines.push(`**Cost so far (list price):** $${run.listPriceUsd}`);
   }
+  if (deletedAt !== undefined) lines.push('', deletedRunText(deletedAt, 'workflow run'));
+  else if (keepSeconds !== undefined) lines.push('', keptRunText(keepSeconds, isRunTerminal(run.status), 'workflow run'));
 
-  const unavailable = new Set((run.unresolvedOutputs ?? []).map(missing => missing.field));
+  // The sentence above says it for every output of a run whose content was deleted.
+  const missingOutputs = deletedAt === undefined ? run.unresolvedOutputs ?? [] : [];
+  const unavailable = new Set(missingOutputs.map(missing => missing.field));
   const fields = Object.entries(run.outputs);
   if (fields.length > 0) {
     lines.push('', '### Outputs', '');
@@ -794,7 +818,7 @@ export function formatWorkflowRun(run: WorkflowRun): string {
       }
     }
   }
-  for (const missing of run.unresolvedOutputs ?? []) {
+  for (const missing of missingOutputs) {
     lines.push(`- ${quotedSpan(missing.field)}: not available (${quotedSpan(missing.reason)})`);
   }
 

@@ -12,6 +12,7 @@ import {
 } from '../utils/api.js';
 import {
   agentMessageSchema,
+  deletedFilesLine,
   extractMediaUrls,
   extractReply,
   isTerminalMessageStatus,
@@ -173,6 +174,8 @@ function formatHistory(
     } else if (message.userText) {
       lines.push(...quotedBlock(USER_MESSAGE_LABEL, truncate(message.userText, 500)));
     }
+    const deletedFiles = deletedFilesLine(message);
+    if (deletedFiles) lines.push(deletedFiles);
     // Wiro's own answer to a reply it handled is labelled as Wiro's, quoting what the agent proposed or asked to run.
     if (message.reply) lines.push(...quotedBlock(replyLabel(message), truncate(message.reply, 1_500)));
     if (message.mediaUrls.length > 0) lines.push(...quotedBlock(REPLY_FILES_LABEL, message.mediaUrls.join('\n')));

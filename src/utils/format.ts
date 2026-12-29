@@ -19,6 +19,14 @@ import {
   RUN_ERROR_LABEL,
   RUN_RESPONSE_LABEL,
 } from './quoted-text.js';
+import {
+  CONTENT_DELETED,
+  NO_RERUN_LISTED,
+  resultRetention,
+  runRetention,
+  staysUntilText,
+  type ResultRetention,
+} from './retention.js';
 import { outputWarnings, warningsBlock } from './run-warnings.js';
 
 // The server's line above a task's warnings: what they are, and that the person should hear them with the answer.
@@ -67,8 +75,15 @@ const TASK_STATUS_TEXT: Readonly<Record<string, string>> = {
  * producing output", never its status code. A finished task reads Completed or
  * Failed by its exit code (Finished when the code is not known yet), and a
  * status this list does not know reads In progress, as getTaskState counts it.
+ * A task whose content a Data Retention rule deleted says so after its status:
+ * its result is empty, and an empty "Completed" would be run, and paid for, again.
  */
-export function taskStatusText(task: { status?: string | null; pexit?: string | null }): string {
+export function taskStatusText(task: { status?: string | null; pexit?: string | null; erasetime?: unknown }): string {
+  const text = plainStatusText(task);
+  return runRetention(task).deletedAt === undefined ? text : `${text}; ${CONTENT_DELETED}`;
+}
+
+function plainStatusText(task: { status?: string | null; pexit?: string | null }): string {
   const status = typeof task.status === 'string' ? task.status : '';
   if (status === 'task_postprocess_end') {
     if (task.pexit === '0') return 'Completed';
@@ -123,10 +138,14 @@ export function formatTaskCost(task: Task): string | null {
   return list !== null && list > 0 ? `$${list}` : null;
 }
 
+/** Whether a task is over, however it ended. */
+function isEnded(task: Task): boolean {
+  return task.status === 'task_postprocess_end' || task.status === 'task_cancel';
+}
+
 export function formatTaskResult(task: Task): string {
   const lines: string[] = [];
-  const requireCompleteTurn = task.status === 'task_postprocess_end'
-    || task.status === 'task_cancel';
+  const requireCompleteTurn = isEnded(task);
   const rawProjections = (task.outputs ?? [])
     .filter(output => output.contenttype === 'raw' && output.content)
     .map(output => {
@@ -172,6 +191,9 @@ export function formatTaskResult(task: Task): string {
 
   const cost = formatTaskCost(task);
   if (cost) lines.push(`**Cost:** ${cost}`);
+
+  const retention = resultRetention(task, requireCompleteTurn);
+  if (retention) lines.push('', retention.note);
 
   // Above the answer, as wiro.ai shows them, and never inside it: a client that reads the answer reads none of them.
   const warnings = outputWarnings(task.outputs);
@@ -323,12 +345,13 @@ function appendCodeBlock(
   lines.push(`${fence}${language}`, value, fence);
 }
 
-export function formatTaskSubmitted(taskid: string, tasktoken: string): string {
+export function formatTaskSubmitted(taskid: string, tasktoken: string, retention?: ResultRetention): string {
   return `## Task Submitted\n\n`
     + `**Task ID:** ${taskid}\n`
     + `**Task Token:** ${tasktoken}\n\n`
     + 'Use `wait_for_task` with this token to wait for the result. '
-    + 'Do not submit the model again for the same request.';
+    + 'Do not submit the model again for the same request.'
+    + (retention ? `\n\n${retention.note}` : '');
 }
 
 // What get_task, wait_for_task and get_task_price say when Wiro finds no task
@@ -349,6 +372,8 @@ export function formatTaskPending(params: {
   reason?: string;
   /** Set when this connection cannot read the task's status, so waiting for it here cannot work. */
   statusUnreadable?: boolean;
+  /** The task as the last status read gave it, for the Data Retention rule that covers it. */
+  task?: Task;
 }): string {
   const lines = ['## Task Still Running', ''];
   if (params.taskid) lines.push(`**Task ID:** ${params.taskid}`);
@@ -366,6 +391,8 @@ export function formatTaskPending(params: {
   lines.push(params.statusUnreadable
     ? 'This connection cannot read its status, so do not wait for it here. Do not call `run_model` again.'
     : 'Call `wait_for_task` with the same task token or task ID now. Do not call `run_model` again.');
+  const retention = params.task ? resultRetention(params.task, false) : undefined;
+  if (retention) lines.push('', retention.note);
   return lines.join('\n');
 }
 
@@ -385,10 +412,12 @@ export function formatTaskList(
     '',
   ];
 
+  let anyDeleted = false;
   for (const task of tasks) {
     const model = task.modelslugowner && task.modelslugproject
       ? `${task.modelslugowner}/${task.modelslugproject}`
       : 'unknown model';
+    const retention = resultRetention(task, isEnded(task));
     lines.push(`### Task ${task.id}`);
     lines.push(`- **Model:** \`${model}\``);
     lines.push(`- **Status:** ${taskStatusText(task)}`);
@@ -403,9 +432,18 @@ export function formatTaskList(
     for (const output of outputLinks) {
       lines.push(`- **Output:** [${escapeMarkdownLabel(output.name || 'Open result')}](${output.url})`);
     }
-    lines.push(`- **Details:** call \`get_task\` with \`taskid: "${task.id}"\``);
+    // The status of one whose content was deleted says so, and get_task has nothing more to show of it.
+    if (retention?.deletedAt !== undefined) {
+      anyDeleted = true;
+    } else {
+      if (retention?.keepSeconds !== undefined) {
+        lines.push(`- **Content stays until:** ${staysUntilText(retention.keepSeconds, task)}, by a Data Retention rule`);
+      }
+      lines.push(`- **Details:** call \`get_task\` with \`taskid: "${task.id}"\``);
+    }
     lines.push('');
   }
+  if (anyDeleted) lines.push(NO_RERUN_LISTED);
 
   return lines.join('\n');
 }

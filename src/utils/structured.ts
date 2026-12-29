@@ -27,6 +27,7 @@ import {
   normalizeTaskRawContent,
 } from './task-segments.js';
 import { isProtectedPiiLevel, type PiiLevel } from './pii.js';
+import { resultRetention, retentionView, type ResultRetention } from './retention.js';
 
 export type TaskState =
   | 'submitted'
@@ -81,6 +82,8 @@ export interface StructuredTaskResult {
   outputs: StructuredTaskOutput[];
   response?: string;
   error?: string;
+  /** Only on a run a Data Retention rule covers: how long its content stays, or when it was deleted. */
+  dataRetention?: Record<string, unknown>;
   nextAction?: NextAction;
 }
 
@@ -187,6 +190,8 @@ export function toStructuredTaskResult(
     result.response = task.debugoutput;
   }
   if (task.debugerror) result.error = task.debugerror;
+  const retention = resultRetention(task, state !== 'running');
+  if (retention) result.dataRetention = retentionView(retention);
   // The level the run used: the caller's, else the one the task's row says ("ai", "client" or "live"; a row stored
   // before Wiro kept the level says only true, and goes at "ai").
   const rowLevel = task.piiprotection;
@@ -214,6 +219,7 @@ export function toPendingTaskResult(params: {
   task?: Task;
   reason?: string;
   piiLevel?: PiiLevel;
+  retention?: ResultRetention;
 }): StructuredTaskResult {
   const taskReference = params.task
     ? toTaskReference(params.task, params)
@@ -230,6 +236,7 @@ export function toPendingTaskResult(params: {
     task: taskReference,
     outputs: [],
     ...(params.reason ? { error: params.reason } : {}),
+    ...(params.retention ? { dataRetention: retentionView(params.retention) } : {}),
     nextAction: createWaitNextAction(taskReference, isProtectedPiiLevel(params.piiLevel) ? params.piiLevel : undefined),
   };
 }

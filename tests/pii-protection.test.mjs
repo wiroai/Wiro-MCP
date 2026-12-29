@@ -211,7 +211,7 @@ test('a message with attachments sends it as a form field', () => {
 });
 
 test('the note: placeholders, nothing found, a warning, the values at client and live, and nothing at off', () => {
-  assert.equal(piiProtectionNote({ piiprotection: 'ai', piimasked: 3 }, 'model'), 'PII Protection was on (ai): the model read 3 placeholders in place of personal data, and what you read back carries the real values.');
+  assert.equal(piiProtectionNote({ piiprotection: 'ai', piimasked: 3 }, 'model'), 'PII Protection was on (ai): the model read 3 placeholders in place of personal data, and the text you read back carries the real values.');
   assert.equal(piiProtectionNote({ piiprotection: 'ai', piimasked: 0 }, 'agent'), 'PII Protection was on (ai): Wiro found no personal data to hide from the agent\'s AI model.');
   assert.equal(piiProtectionNote({ piiprotection: 'live', piiwarning: '  Only part was read.  ' }, 'model'), 'PII Protection was on (live): Wiro found no personal data to hide from the model. Only part was read.');
   assert.equal(

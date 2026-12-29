@@ -251,7 +251,7 @@ test('get_account lists the spend limits with what each has used, and which are 
     assert.ok(lines.includes('- Daily limit for the API key of project `Production`: $25.2 of $25, used up: new work it covers is refused until it resets (resets 2026-11-21T00:00:00.000Z)'), textOf(result));
     assert.ok(lines.includes('- Monthly limit for calls through `the LLM gateway`: $3 of $50'), textOf(result));
     assert.ok(lines.includes('A used-up spend limit refuses new work (error code 93) even when the wallet has money, '
-      + 'and a Model Access rule can block a model (error code 92).'), textOf(result));
+      + 'and a Model Access rule can block a model (error code 92). A Data Retention rule can delete the content of a run some time after it ends, and a PII Protection rule can hide personal data from text models.'), textOf(result));
     assert.deepEqual(result.structuredContent.spendLimits.map(l => [l.scope, l.usedUp]), [['account', false], ['project', true], ['surface', false]]);
     assert.equal(result.structuredContent.balance.totalUsd, 40);
   });
@@ -295,16 +295,16 @@ test('get_account says whether this connection can change the controls, and name
     assert.equal(result.structuredContent.spendLimits[0].heldUsd, 12.5);
     const lines = textOf(result).split('\n');
     assert.ok(lines.includes('- Monthly limit for the whole wallet: $248.7 of $300, $12.5 held by work still running (resets 2026-12-01T00:00:00.000Z)'), textOf(result));
-    assert.ok(lines.includes('This connection can change them with manage_spend_limit and manage_model_access, after a change summary; get_controls shows the rules and what each limit used.'), textOf(result));
+    assert.ok(lines.includes('This connection can change them with manage_spend_limit, manage_model_access, manage_data_retention and manage_pii_protection, after a change summary; get_controls shows the rules and what each limit used.'), textOf(result));
     const { tools } = await client.listTools();
-    assert.match(tools.find(tool => tool.name === 'get_account').description, /says whether this connection can change Spend Limits and Model Access rules \(get_controls shows the rules\)\.$/);
+    assert.match(tools.find(tool => tool.name === 'get_account').description, /says whether this connection can change Spend Limits, Model Access, Data Retention and PII Protection rules \(get_controls shows the rules\)\.$/);
   });
 
   const member = fakeClient(routes(false));
   await withClient(member, async client => {
     const result = await client.callTool({ name: 'get_account', arguments: {} });
     assert.deepEqual(result.structuredContent.controls, { canManage: false });
-    assert.ok(textOf(result).split('\n').includes('This connection can only read the spend limits and Model Access rules: a team admin or the organization\'s owner changes them. get_controls shows them all.'), textOf(result));
+    assert.ok(textOf(result).split('\n').includes('This connection can only read the Spend Limits, Model Access, Data Retention and PII Protection rules: a team admin or the organization\'s owner changes them. get_controls shows them all.'), textOf(result));
   });
 
   // Without the controls group, get_account names the dashboard instead of tools that are not loaded.
@@ -318,7 +318,7 @@ test('get_account says whether this connection can change the controls, and name
     assert.equal(tools.some(tool => tool.name === 'get_controls'), false);
     assert.doesNotMatch(tools.find(tool => tool.name === 'get_account').description, /get_controls/);
     const result = await client.callTool({ name: 'get_account', arguments: {} });
-    assert.ok(textOf(result).split('\n').includes('This connection can only read the spend limits and Model Access rules: a team admin or the organization\'s owner changes them at https://wiro.ai/panel/controls/spend-limits.'), textOf(result));
+    assert.ok(textOf(result).split('\n').includes('This connection can only read the Spend Limits, Model Access, Data Retention and PII Protection rules: a team admin or the organization\'s owner changes them at https://wiro.ai/panel/controls/spend-limits, https://wiro.ai/panel/controls/model-access, https://wiro.ai/panel/controls/data-retention and https://wiro.ai/panel/controls/pii-protection.'), textOf(result));
     assert.doesNotMatch(textOf(result), /get_controls|manage_spend_limit/);
   } finally {
     await client.close();

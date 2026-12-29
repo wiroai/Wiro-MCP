@@ -19,7 +19,7 @@ Official MCP server for Wiro AI: run image, video, audio and LLM models, build a
 - **Models**: search the Wiro AI model catalog, read a model's parameters and price, run it and wait for the result, upload input files and browse past tasks.
 - **Workflows**: build multi-step workflows that chain models, run them, resume failed runs, browse the public gallery, and design workflows together with the Workflow Agent.
 - **Agents**: talk to Studio, the creative agent that runs models for you, and deploy, configure, run and message your own agents built from templates or from scratch, with the outside services they work with connected as connectors.
-- **Controls**: see and change your workspace's Spend Limits and Model Access rules, the caps on what it spends and the rules on which models it runs, always after a change summary you confirm.
+- **Controls**: see and change your workspace's own rules, always after a change summary you confirm: Spend Limits (what it spends), Model Access (which models it runs), Data Retention (how long it keeps what a run was given and made) and PII Protection (whose text model runs hide personal data from the model).
 
 Playbooks explain each job step by step, so the assistant knows the order of calls, what costs money and what needs your approval. The hosted server at `https://mcp.wiro.ai/v1` serves the same tools with nothing to install.
 
@@ -167,6 +167,8 @@ Ask your AI assistant:
 - *"Stop Jane from using video models"*
 - *"Why was my last run refused, and what would allow it?"*
 - *"What did we spend this month, and who spent it?"*
+- *"Delete what our runs hold a week after they end"*
+- *"Hide personal data from the models in every run of our team"*
 
 ## Docker
 
@@ -282,11 +284,13 @@ ID and card numbers and addresses, is hidden from the AI model at every level bu
 | `"ai"` | placeholders | yes | the real values |
 | `"client"`, `"live"` | placeholders | no | placeholders; the result's note lists each one with its value once |
 
-Files and attachments are not checked. Left out, a run is a plain run and a message
+Files and attachments are not checked. A model that makes pictures, video or sound may
+draw or say a placeholder in place of a name. Left out, a run is a plain run and a message
 follows the agent's own starting level; a level below the lowest one the agent
 allows is raised to it. Send it on every turn of a chat: a protected turn that ended
 with tool calls is continued at the same level, as its `nextAction` shows, so the
-tool outputs are hidden from the model too.
+tool outputs are hidden from the model too. A PII Protection rule of the workspace
+raises a text model run that sends `"off"` or nothing to `"ai"` (see [Controls](#controls)).
 
 ### Workflows
 
@@ -414,12 +418,39 @@ own. Messages to Studio and the Workflow Agent count as Studio and the
 Workflow Agent, with the models Studio runs for them, and workflow runs as workflows,
 whichever way they come in.
 
+A Data Retention rule says how long Wiro keeps the content of a run after the run ends, from
+right away (about half a minute) up, for the whole wallet, one team member, one API key, one
+way in or one agent. When the time is up, the prompt, the settings, the files the run was
+given, its answer and its output files are deleted. Files you uploaded and used in a run go
+too, also from Uploaded Files, with the last run that used them. The run itself stays, with its
+model, time, status and price, and so do uploaded files that no run ever used, saved workflows
+and their files, training runs and the models they made, and what you published. Every rule
+that applies to a run counts, and the shortest time wins. A model's provider keeps its own copy
+by its own rules.
+
+Chats with agents, Studio and the Workflow Agent go by these rules too: each message by its own
+age, with everything before it in the chat, the runs the agent started for it, the files in it
+and the agent's own copy. A rule for a member or an API key covers the chats they write in. An
+agent answers from what was said before, so these chats and the content of these runs are kept
+at least 1 day. A rule for the whole wallet also deletes older records every day: the
+activity logs of deployed agents, never sooner than after 1 day, and in a team what Wiro's own
+apps keep for its admins, never sooner than after 7 days.
+
+A PII Protection rule makes every text model run it covers hide personal data from the model,
+as `pii_protection` `"ai"` does, whatever the run itself asks for: the runs of the whole
+wallet, one team member, one API key or one way in. Any other model, such as one that makes
+pictures, video or sound, gets its prompt as it was written. A rule does not cover agents,
+Studio, the Workflow Agent or workflows; a deployed agent has a PII Protection setting of its
+own.
+
 | Tool | Description |
 |------|-------------|
-| `get_controls` | Show the workspace's spend limits with what each used, what running work holds, what is left and when it resets (UTC), its Model Access rules in plain words, who changed each limit and rule last, which of them cover this connection's own runs, a team's departments with their people, and this month's or today's spending by way in, member, API key and agent |
+| `get_controls` | Show the workspace's spend limits with what each used, what running work holds, what is left and when it resets (UTC), its Model Access, Data Retention and PII Protection rules in plain words, who changed each limit and rule last, which of them cover this connection's own runs, a team's departments with their people, and this month's or today's spending by way in, member, API key and agent |
 | `check_model_access` | Check how the rules decide one model for one run, rule by rule, and get the change summary that would allow it; nothing runs |
 | `manage_spend_limit` | Set, raise, lower or remove a monthly or daily spend limit, or change only its alert, and make, change or delete a team's department with the monthly budget its people share, after your confirmation |
 | `manage_model_access` | Update, replace or remove a Model Access rule, after your confirmation |
+| `manage_data_retention` | Set or remove a Data Retention rule, after your confirmation: the summary says what goes, what stays and how many earlier runs the rule covers |
+| `manage_pii_protection` | Set or remove a PII Protection rule, after your confirmation |
 
 Only the account owner, a team admin or the organization's owner can change them; other
 team members can read them. Calls act as the person who created the connected project, so
@@ -431,7 +462,10 @@ Access, on the project's page. Every change shows a summary first
 when the summary's own call is repeated with `confirm: true`. A confirm saves only the change
 its summary showed: if the limit or rule changed in between, or the call asks for something
 else, nothing is saved and you get a new summary. A Model Access summary also warns when a
-wider rule still blocks a model the change allows.
+wider rule still blocks a model the change allows. A Data Retention rule counts for runs that
+start after it. With `earlier`, which the assistant sends only when you ask for it, the
+content of runs that already finished goes too, and the summary says how many they are.
+Deleted content cannot be brought back.
 
 When a spend limit or a Model Access rule refuses a `run_model` run or a `send_agent_message`
 message, the tool error also carries Wiro's own error items in `_meta["ai.wiro/errors"]`,
@@ -511,9 +545,10 @@ working connector connection, connecting an agent or a connector to a Wiro
 project with `bind_agent_project` or `connect_agent_connector`, and
 replacing a workflow's steps with `update_workflow` or
 `save_workflow_from_agent`: you see a summary of the change first, with the old
-and new value of each step input that changes. Changing a spend limit or a Model
-Access rule also waits for `confirm: true`: you see the old and new values and
-what was spent this period first. Answering an agent's approval card and changing
+and new value of each step input that changes. Changing a spend limit or a rule of
+the [Controls](#controls) also waits for `confirm: true`: you see the old and new
+values first, with what was spent this period or, for a Data Retention rule, how many
+earlier runs it covers. Answering an agent's approval card and changing
 a connector's permissions wait for `confirm: true` too: you see the exact request, or
 what changes for the agent, first. No tool adds
 funds or takes a card payment: funds are added in the Wiro dashboard, and a
@@ -634,6 +669,14 @@ includes an executable `nextAction`:
 }
 ```
 
+A Data Retention rule deletes what a run was given and made a set time after the run ends.
+The result of a run that such a rule covers says so in its text and in `dataRetention`:
+`keepSeconds` is how long its content stays after it ends, and `contentDeletedAt` (a date and
+time, such as `2026-12-29T09:30:00.000Z`) is there once it is deleted. Such a run is still
+`completed`: it did its job and its cost stands, so its text and `statusText` say that the
+content was deleted, not that the run failed. `list_tasks`, `list_workflow_runs`, `wait_for_workflow_run` and `list_studio_results`
+say it as well. A run that no rule covers has no `dataRetention`.
+
 Generation chain:
 `search_models → get_model_schema → run_model → wait_for_task`
 
@@ -650,7 +693,7 @@ Agent chain:
 `list_agent_templates → get_agent_template → deploy_agent → list_agent_connectors → connect_agent_connector / set_agent_credentials / bind_agent_project → control_agent → send_agent_message`
 
 Controls chain:
-`get_controls → manage_spend_limit or manage_model_access (change summary) → its nextAction, with confirm: true`
+`get_controls → manage_spend_limit, manage_model_access, manage_data_retention or manage_pii_protection (change summary) → its nextAction, with confirm: true`
 
 ## Hosted MCP Server
 

@@ -20,6 +20,8 @@ const MONTH_START = 1793491200; // 2026-11-01T00:00:00Z
 const MONTH_END = 1796083200; // 2026-12-01T00:00:00Z
 const SPEND_LIMITS_PAGE = `https://wiro.ai/panel/controls/spend-limits?workspace=${TEAM}`;
 const MODEL_ACCESS_PAGE = `https://wiro.ai/panel/controls/model-access?workspace=${TEAM}`;
+const DATA_RETENTION_PAGE = `https://wiro.ai/panel/controls/data-retention?workspace=${TEAM}`;
+const PII_PROTECTION_PAGE = `https://wiro.ai/panel/controls/pii-protection?workspace=${TEAM}`;
 const OWN_KEY = 'own-key-never-shown';
 
 // Wiro's four sentences, with the endpoint as the path without /v1.
@@ -218,7 +220,7 @@ test('get_account with a Run Access key names the team from Wallet/List and give
     ], textOf(result));
     for (const line of [
       '- Monthly limit for the whole wallet: $248.7 of $500 (resets 2026-12-01T00:00:00.000Z)',
-      `This project's API key has Run Access, so it can't change spend limits or Model Access rules. ${CHANGER} get_controls shows them all.`,
+      `This project's API key has Run Access, so it can't change Spend Limits, Model Access, Data Retention and PII Protection rules. ${CHANGER} get_controls shows them all.`,
       'This project\'s API key has Run Access, so it can\'t see the wallet\'s transactions.',
     ]) assert.ok(lines.includes(line), `missing line: ${line}\n\n${textOf(result)}`);
     assertNoRawAnswer(result);
@@ -252,7 +254,7 @@ test('get_account with a Run Access key names the team from Wallet/List and give
     const result = await client.callTool({ name: 'get_account', arguments: {} });
     const lines = linesOf(result);
     assert.equal(lines[4], '**Key Access:** Full Access: this project\'s API key can do everything an API key can.', textOf(result));
-    assert.ok(lines.includes('This connection can change them with manage_spend_limit and manage_model_access, after a change summary; get_controls shows the rules and what each limit used.'), textOf(result));
+    assert.ok(lines.includes('This connection can change them with manage_spend_limit, manage_model_access, manage_data_retention and manage_pii_protection, after a change summary; get_controls shows the rules and what each limit used.'), textOf(result));
     // A Full Access key keeps today's structured answer: no keyAccess field.
     assert.equal('keyAccess' in result.structuredContent, false);
     assert.deepEqual(full.paths(), ['/Wallet/List', '/SpendLimit/List']);
@@ -280,8 +282,8 @@ test('get_account with a Read Access key says in plain lines that it cannot see 
       '',
       'This project\'s API key has Read Access, so it can\'t see spend limits.',
       '',
-      'A used-up spend limit refuses new work (error code 93) even when the wallet has money, and a Model Access rule can block a model (error code 92).',
-      `This project's API key has Read Access, so it can't change spend limits or Model Access rules. ${CHANGER}`,
+      'A used-up spend limit refuses new work (error code 93) even when the wallet has money, and a Model Access rule can block a model (error code 92). A Data Retention rule can delete the content of a run some time after it ends, and a PII Protection rule can hide personal data from text models.',
+      `This project's API key has Read Access, so it can't change Spend Limits, Model Access, Data Retention and PII Protection rules. ${CHANGER}`,
       '',
       'This project\'s API key has Read Access, so it can\'t see the wallet\'s transactions.',
     ].join('\n'));
@@ -314,6 +316,8 @@ test('get_controls with a Read Access key answers cleanly, with the workspace fr
   const fake = fakeClient({
     '/SpendLimit/List': refusedWith(READ_CALL('/SpendLimit/List')),
     '/ModelAccess/List': refusedWith(READ_CALL('/ModelAccess/List')),
+    '/DataRetention/List': refusedWith(READ_CALL('/DataRetention/List')),
+    '/PiiProtection/List': refusedWith(READ_CALL('/PiiProtection/List')),
     '/Organization/List': refusedWith(READ_CALL('/Organization/List')),
     '/Wallet/List': teamWallet('admin', 'read'),
     '/SpendLimit/Usage': refusedWith(READ_CALL('/SpendLimit/Usage')),
@@ -328,14 +332,16 @@ test('get_controls with a Read Access key answers cleanly, with the workspace fr
       '',
       '**Workspace:** team `Acme` (`Acme Inc`); this connection acts as a team admin',
       READ_LINE,
-      `**Changes:** this project's API key has Read Access, so it can't read or change Spend Limits and Model Access rules. ${CHANGER}`,
+      `**Changes:** this project's API key has Read Access, so it can't read or change Spend Limits, Model Access, Data Retention and PII Protection rules. ${CHANGER}`,
     ], textOf(result));
     for (const line of [
       'This project\'s API key has Read Access, so it can\'t see spend limits.',
       'This project\'s API key has Read Access, so it can\'t see Model Access rules.',
+      'This project\'s API key has Read Access, so it can\'t see Data Retention rules.',
+      'This project\'s API key has Read Access, so it can\'t see PII Protection rules.',
       'This project\'s API key has Read Access, so it can\'t see the spending.',
       'This project\'s API key has Read Access, so it can\'t list the team\'s members. Name members by user id; a limit or a rule names its member\'s user id.',
-      `Dashboard: ${SPEND_LIMITS_PAGE} and ${MODEL_ACCESS_PAGE}`,
+      `Dashboard: ${SPEND_LIMITS_PAGE}, ${MODEL_ACCESS_PAGE}, ${DATA_RETENTION_PAGE} and ${PII_PROTECTION_PAGE}`,
     ]) assert.ok(lines.includes(line), `missing line: ${line}\n\n${textOf(result)}`);
     assertNoRawAnswer(result);
     const data = result.structuredContent;
@@ -345,6 +351,8 @@ test('get_controls with a Read Access key answers cleanly, with the workspace fr
     assert.equal(data.modelAccessRules, undefined);
     assert.equal(data.spendLimitsError, 'This project\'s API key has Read Access, so it can\'t see spend limits.');
     assert.equal(data.modelAccessError, 'This project\'s API key has Read Access, so it can\'t see Model Access rules.');
+    assert.equal(data.dataRetentionError, 'This project\'s API key has Read Access, so it can\'t see Data Retention rules.');
+    assert.equal(data.piiProtectionError, 'This project\'s API key has Read Access, so it can\'t see PII Protection rules.');
     assert.equal(data.usageError, 'This project\'s API key has Read Access, so it can\'t see the spending.');
     assert.deepEqual(data.dashboard, { spendLimits: SPEND_LIMITS_PAGE, modelAccess: MODEL_ACCESS_PAGE });
   });
@@ -354,6 +362,8 @@ test('get_controls with a Run Access key in a team names the team from Wallet/Li
   const fake = fakeClient({
     '/SpendLimit/List': limitList([limitRow({ guid: 'l-acc' })], RUN_WORKSPACE, RUN_CALLER),
     '/ModelAccess/List': ruleList([], RUN_WORKSPACE, RUN_CALLER),
+    '/DataRetention/List': ruleList([], RUN_WORKSPACE, RUN_CALLER),
+    '/PiiProtection/List': ruleList([], RUN_WORKSPACE, RUN_CALLER),
     '/Organization/List': refusedWith(RUN_CALL('/Organization/List')),
     '/Wallet/List': teamWallet('member', 'run'),
     '/Team/Member/List': refusedWith(RUN_CALL('/Team/Member/List')),
@@ -367,7 +377,7 @@ test('get_controls with a Run Access key in a team names the team from Wallet/Li
       '',
       '**Workspace:** team `Acme` (`Acme Inc`); this connection acts as a team member',
       RUN_LINE,
-      `**Changes:** this project's API key has Run Access, so it can't change Spend Limits and Model Access rules. ${CHANGER}`,
+      `**Changes:** this project's API key has Run Access, so it can't change Spend Limits, Model Access, Data Retention and PII Protection rules. ${CHANGER}`,
       '**This connection\'s runs count as:** surface `mcp` (the hosted MCP server at mcp.wiro.ai, and this server when you run it yourself), with the API key of project id `48211`',
     ], textOf(result));
     assert.ok(lines.includes('This project\'s API key has Run Access, so it can\'t list the team\'s members. Name members by user id; a limit or a rule names its member\'s user id.'), textOf(result));
@@ -378,6 +388,8 @@ test('get_controls with a Run Access key in a team names the team from Wallet/Li
     assert.equal(data.keyAccess, 'run');
     assert.equal(data.spendLimits.length, 1);
     assert.deepEqual(data.modelAccessRules, []);
+    assert.deepEqual(data.dataRetentionRules, []);
+    assert.deepEqual(data.piiProtectionRules, []);
   });
 });
 
@@ -576,7 +588,7 @@ test('an older Wiro API, with no Key Access fields, gets exactly today\'s texts'
   });
   await withClient(member, async client => {
     const result = await client.callTool({ name: 'get_account', arguments: {} });
-    assert.equal(textOf(result), '## Wiro account\n\n**Workspace:** team `Acme` (`Acme Inc`)\n**Role in this team:** member\n**Balance:** $52\n- Deposits: $50\n- Coupon credit: $2 (may be limited to certain models)\n\n**Spend limits:**\n- Monthly limit for the whole wallet: $500 of $500, used up: new work it covers is refused until it resets (resets 2026-12-01T00:00:00.000Z)\n\nA used-up spend limit refuses new work (error code 93) even when the wallet has money, and a Model Access rule can block a model (error code 92).\nThis connection can only read the spend limits and Model Access rules: a team admin or the organization\'s owner changes them. get_controls shows them all.\nOnly a team admin can deploy an agent in this team. Starting, changing or paying for a team agent needs a team admin or the person who deployed it (for payments also the organization\'s owner).');
+    assert.equal(textOf(result), '## Wiro account\n\n**Workspace:** team `Acme` (`Acme Inc`)\n**Role in this team:** member\n**Balance:** $52\n- Deposits: $50\n- Coupon credit: $2 (may be limited to certain models)\n\n**Spend limits:**\n- Monthly limit for the whole wallet: $500 of $500, used up: new work it covers is refused until it resets (resets 2026-12-01T00:00:00.000Z)\n\nA used-up spend limit refuses new work (error code 93) even when the wallet has money, and a Model Access rule can block a model (error code 92). A Data Retention rule can delete the content of a run some time after it ends, and a PII Protection rule can hide personal data from text models.\nThis connection can only read the Spend Limits, Model Access, Data Retention and PII Protection rules: a team admin or the organization\'s owner changes them. get_controls shows them all.\nOnly a team admin can deploy an agent in this team. Starting, changing or paying for a team agent needs a team admin or the person who deployed it (for payments also the organization\'s owner).');
     assert.deepEqual(Object.keys(result.structuredContent).sort(), ['authMode', 'balance', 'controls', 'spendLimits', 'workspace']);
     assert.deepEqual(member.paths(), ['/Wallet/List', '/Organization/List', '/SpendLimit/List']);
   });
@@ -589,7 +601,7 @@ test('an older Wiro API, with no Key Access fields, gets exactly today\'s texts'
   });
   await withClient(personal, async client => {
     const result = await client.callTool({ name: 'get_account', arguments: {} });
-    assert.equal(textOf(result), '## Wiro account\n\n**Workspace:** personal\n**Balance:** $5\n- Deposits: $5\n\n**Spend limits:**\n- Monthly limit for the whole wallet: $248.7 of $500 (resets 2026-12-01T00:00:00.000Z)\n\nA used-up spend limit refuses new work (error code 93) even when the wallet has money, and a Model Access rule can block a model (error code 92).\nThis connection can change them with manage_spend_limit and manage_model_access, after a change summary; get_controls shows the rules and what each limit used.');
+    assert.equal(textOf(result), '## Wiro account\n\n**Workspace:** personal\n**Balance:** $5\n- Deposits: $5\n\n**Spend limits:**\n- Monthly limit for the whole wallet: $248.7 of $500 (resets 2026-12-01T00:00:00.000Z)\n\nA used-up spend limit refuses new work (error code 93) even when the wallet has money, and a Model Access rule can block a model (error code 92). A Data Retention rule can delete the content of a run some time after it ends, and a PII Protection rule can hide personal data from text models.\nThis connection can change them with manage_spend_limit, manage_model_access, manage_data_retention and manage_pii_protection, after a change summary; get_controls shows the rules and what each limit used.');
     assert.equal(result.structuredContent.keyAccess, undefined);
   });
 
@@ -602,7 +614,7 @@ test('an older Wiro API, with no Key Access fields, gets exactly today\'s texts'
   await withClient(unknownForms, async client => {
     const result = await client.callTool({ name: 'get_account', arguments: {} });
     assert.equal(textOf(result).split('\n').slice(0, 5).join('\n'), '## Wiro account\n\n**Workspace:** team `Acme` (`Acme Inc`)\n**Role in this team:** member\n**Balance:** $52');
-    assert.ok(linesOf(result).includes('This connection can only read the spend limits and Model Access rules: a team admin or the organization\'s owner changes them. get_controls shows them all.'), textOf(result));
+    assert.ok(linesOf(result).includes('This connection can only read the Spend Limits, Model Access, Data Retention and PII Protection rules: a team admin or the organization\'s owner changes them. get_controls shows them all.'), textOf(result));
     assert.equal(result.structuredContent.keyAccess, undefined);
     assert.deepEqual(unknownForms.paths(), ['/Wallet/List', '/Organization/List', '/SpendLimit/List']);
   });
@@ -610,16 +622,19 @@ test('an older Wiro API, with no Key Access fields, gets exactly today\'s texts'
   const controls = fakeClient({
     '/SpendLimit/List': limitList([limitRow({ guid: 'l-acc' })], MEMBER, CALLER),
     '/ModelAccess/List': { result: false, errors: [{ code: 0, message: 'Model Access rules could not be read. Try again in a moment.' }] },
+    // That API has no Data Retention or PII Protection rules either.
+    '/DataRetention/List': () => { throw new WiroApiError(404, refusalBody('Parsing url error.')); },
+    '/PiiProtection/List': { result: false, errors: [{ code: 0, message: 'Parsing url error.' }] },
     '/Organization/List': ORGS('member'),
     '/SpendLimit/Usage': { result: false, errors: [{ code: 0, message: 'Spending could not be read. Try again in a moment.' }] },
   });
   await withClient(controls, async client => {
     const result = await client.callTool({ name: 'get_controls', arguments: { usage: 'day' } });
-    assert.equal(textOf(result), `## Controls of this workspace\n\n**Workspace:** team \`Acme\` (\`Acme Inc\`); this connection acts as a team member\n**Changes:** this connection can only read them: a team admin or the organization's owner changes them, with their own connection or in the Wiro dashboard.\n**This connection's runs count as:** surface \`mcp\` (the hosted MCP server at mcp.wiro.ai, and this server when you run it yourself), with the API key of project id \`48211\`\n\n### Spend limits (1)\n\n- Monthly limit for the whole team: $248.70 of $500.00 used, $251.30 left, alert email at 80%, resets December 1, 2026 at 00:00 UTC (limit_guid \`l-acc\`)\n\n### Model Access rules\n\nThe Model Access rules could not be read: Model Access rules could not be read. Try again in a moment.\n\nEvery limit and every rule that applies to a run must allow it, so a narrower one cannot open what a wider one blocks. Periods are in UTC.\nCategories a rule can name: \`image\` (Image Generation), \`video\` (Video Generation), \`audio\` (Audio & Speech), \`music\` (Music Generation), \`3d\` (3D Generation), \`llm\` (LLM & Chat), \`utilities\` (Utilities).\n\nThe spending could not be read: Spending could not be read. Try again in a moment.\n\nDashboard: ${SPEND_LIMITS_PAGE} and ${MODEL_ACCESS_PAGE}`);
+    assert.equal(textOf(result), `## Controls of this workspace\n\n**Workspace:** team \`Acme\` (\`Acme Inc\`); this connection acts as a team member\n**Changes:** this connection can only read them: a team admin or the organization's owner changes them, with their own connection or in the Wiro dashboard.\n**This connection's runs count as:** surface \`mcp\` (the hosted MCP server at mcp.wiro.ai, and this server when you run it yourself), with the API key of project id \`48211\`\n\n### Spend limits (1)\n\n- Monthly limit for the whole team: $248.70 of $500.00 used, $251.30 left, alert email at 80%, resets December 1, 2026 at 00:00 UTC (limit_guid \`l-acc\`)\n\n### Model Access rules\n\nThe Model Access rules could not be read: Model Access rules could not be read. Try again in a moment.\n\nEvery limit and every rule that applies to a run must allow it, so a narrower one cannot open what a wider one blocks. Periods are in UTC.\nCategories a rule can name: \`image\` (Image Generation), \`video\` (Video Generation), \`audio\` (Audio & Speech), \`music\` (Music Generation), \`3d\` (3D Generation), \`llm\` (LLM & Chat), \`utilities\` (Utilities).\n\nThe Data Retention and PII Protection rules cannot be shown right now.\n\nThe spending could not be read: Spending could not be read. Try again in a moment.\n\nDashboard: ${SPEND_LIMITS_PAGE} and ${MODEL_ACCESS_PAGE}`);
     assert.equal(result.structuredContent.keyAccess, undefined);
     assert.deepEqual(result.structuredContent.caller, { surface: 'mcp', projectId: '48211' });
     // No Key Access refusal came, so Wallet/List was not read.
-    assert.deepEqual(controls.paths().sort(), ['/ModelAccess/List', '/Organization/List', '/SpendLimit/List', '/SpendLimit/Usage']);
+    assert.deepEqual(controls.paths().sort(), ['/DataRetention/List', '/ModelAccess/List', '/Organization/List', '/PiiProtection/List', '/SpendLimit/List', '/SpendLimit/Usage']);
   });
 
   const limits = fakeClient({ '/SpendLimit/List': limitList([limitRow({ guid: 'l-acc' })], MEMBER, CALLER) });

@@ -28,6 +28,7 @@ import {
 import { keyAccessRefusal } from '../utils/key-access.js';
 import { PII_LEVELS, piiProtectionNote, RUN_PII_DESCRIPTION, type PiiLevel } from '../utils/pii.js';
 import { MAX_WAIT_SECONDS, type ToolCallContext } from '../utils/poll.js';
+import { resultRetention } from '../utils/retention.js';
 import {
   runKey,
   runLedger,
@@ -46,7 +47,7 @@ import {
   type StructuredTaskResult,
   type TaskContentBlock,
 } from '../utils/structured.js';
-import { strictInput, TASK_STATUS_WORDS, taskResultOutputSchema } from './schemas.js';
+import { strictInput, TASK_RETENTION_WORDS, TASK_STATUS_WORDS, taskResultOutputSchema } from './schemas.js';
 
 /** How long run_model waits, and when an identical call continues an earlier run. */
 export interface RunModelTiming extends RunReuseTiming {
@@ -320,7 +321,7 @@ function followedResult(
     return {
       content: [{
         type: 'text',
-        text: formatTaskPending({ ...reference, status: followed.lastTask?.status, reason: followed.sentence, statusUnreadable: true }),
+        text: formatTaskPending({ ...reference, status: followed.lastTask?.status, task: followed.lastTask, reason: followed.sentence, statusUnreadable: true }),
       }],
       structuredContent: structured,
     };
@@ -336,6 +337,7 @@ function followedResult(
       text: formatTaskPending({
         ...reference,
         status: lastTask?.status,
+        task: lastTask,
         timeoutSeconds: followed.timedOut ? waitedSeconds : undefined,
         reason,
       }),
@@ -364,7 +366,7 @@ export function registerRunModel(
         + 'tool-call turn instead returns a `run_model` continuation template; '
         + 'execute its calls, fill its `toolOutputs`, and invoke it once. '
         + 'When the task completes, present every returned media resource in the '
-        + `user-facing response instead of reporting only task metadata. ${TASK_STATUS_WORDS}`,
+        + `user-facing response instead of reporting only task metadata. ${TASK_STATUS_WORDS} ${TASK_RETENTION_WORDS}`,
       inputSchema: strictInput({
         model: z.string().describe('Model slug in "owner/model" format, e.g. "google/veo3-1", "google/nano-banana-pro"'),
         params: z.record(z.string(), z.unknown()).describe('Model-specific parameters as key-value pairs. Use get_model_schema to discover available parameters. Pass json and json-array parameters as structured JSON values in this same object. File parameters take public URLs, no upload needed: one URL for fileinput, an array of URLs for combinefileinput, and for multifileinput the URLs comma-separated in its matching ...UrlMultiple field. A parameter you leave out gets the default get_model_schema shows for it. A run fills nothing for the ones it marks as samples (file fields, ids that contain "input", the prompt and the LLM chat fields), picks a random seed, and refuses a required parameter that is missing. To continue a chat, send the same session_id with the next prompt, without previousTaskToken. A turn that ended with tool calls is continued with previousTaskToken, toolOutputs rows (call_id and output) and the same session_id, as its nextAction shows.'),
@@ -471,9 +473,11 @@ export function registerRunModel(
 
           if (!wait) {
             outcome = 'answered';
+            // How long the run's content stays, where Wiro's answer to the run request says it.
+            const retention = settled.ok ? resultRetention(settled.result, false) : undefined;
             return finish({
-              content: [{ type: 'text', text: formatTaskSubmitted(task.taskid ?? '', task.tasktoken) }],
-              structuredContent: toPendingTaskResult({ ...task, model, ...(pii_protection ? { piiLevel: pii_protection } : {}) }),
+              content: [{ type: 'text', text: formatTaskSubmitted(task.taskid ?? '', task.tasktoken, retention) }],
+              structuredContent: toPendingTaskResult({ ...task, model, retention, ...(pii_protection ? { piiLevel: pii_protection } : {}) }),
             });
           }
 
