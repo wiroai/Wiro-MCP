@@ -16,6 +16,7 @@ import { registerSearchDocs } from './search-docs.js';
 import { registerRecommendModel } from './recommend-model.js';
 import { registerExplore } from './explore.js';
 import { registerListModelChanges } from './list-model-changes.js';
+import { registerListModelRegions } from './list-model-regions.js';
 import { registerUploadFile } from './upload-file.js';
 import { registerGetAccount } from './get-account.js';
 import { registerListWorkflows } from './list-workflows.js';
@@ -139,6 +140,7 @@ export function registerTools(
     registerRecommendModel(server, client);
     registerExplore(server, client);
     registerListModelChanges(server, client);
+    registerListModelRegions(server, client);
     registerRunModel(server, client, undefined, undefined, notes);
     registerWaitForTask(server, client);
     registerGetTask(server, client);

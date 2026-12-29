@@ -10,6 +10,7 @@ import type {
   ExploreResponse,
   FileUploadResponse,
   ModelChangesResponse,
+  ModelRegionsResponse,
   Task,
 } from './types.js';
 import { TERMINAL_STATUSES } from './types.js';
@@ -29,6 +30,9 @@ export type {
   ModelPriceChange,
   ModelPriceChangeRow,
   ModelRetirement,
+  ModelRegion,
+  ModelRegionModel,
+  ModelRegionsResponse,
 } from './types.js';
 export type {
   Task,
@@ -458,6 +462,11 @@ export class WiroClient {
    */
   async modelChanges(signal?: AbortSignal): Promise<ModelChangesResponse> {
     return this.request<ModelChangesResponse>('/Tool/Changes', {}, signal);
+  }
+
+  /** The public list of where each model runs: the regions, and every listed model with the ids of its regions. */
+  async modelRegions(signal?: AbortSignal): Promise<ModelRegionsResponse> {
+    return this.request<ModelRegionsResponse>('/Tool/Regions', {}, signal);
   }
 
   async getModelSchema(model: string): Promise<ToolDetailResponse> {

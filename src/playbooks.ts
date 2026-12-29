@@ -118,6 +118,7 @@ Wiro hosts image, video, audio, speech, 3D and LLM models from many providers. E
 - Search with one to three key words that name the task or the model, such as "upscale" or "remove background". A search looks at each model's name and owner, its description, its parameters (id, label, placeholder, notes and help) and the option names of a \`selectwithcover\` field, such as an effect, and a model matches when one of these has every word. Case, spaces, dots, dashes and underscores are ignored, and a short stem such as "timestamp" also finds the longer words that contain it. Style and subject words, such as "flat illustration" or "coffee cup", describe the output: put them in the prompt, not the search. A result for only part of the words names the words it left out. \`recommend_model\` searches the same way, best matches first.
 - To find the cheapest model for a job, list its category with \`search_models\` (limit up to 100), compare the prices, and check the cheapest ones with \`get_model_schema\` before you name one: it checks the price against the model's settings and can read "No fixed price". To find a feature, add a key word, such as "timestamp" with the category speech-to-text.
 - \`explore\` lists curated models by category. Use model slugs (\`owner/model\`) exactly as returned.
+- When the user asks where a model runs, or wants models in one region, \`list_model_regions\` lists the regions and the models in each, by \`region\`, \`category\` or \`search\`. For a model provider's model it is the region of the provider's API that Wiro calls, and the provider may run a request elsewhere. It says where a run goes, not where data is kept: never promise that data stays in a region or a country.
 
 ## Read the schema
 
@@ -724,7 +725,7 @@ Controls are a workspace's own rules for what it spends, which models it runs, h
 - A spend limit caps what the workspace spends in a month or in a day, in USD. Once it is reached, new work it covers is refused with error code 93, even when the wallet has money.
 - A Model Access rule allows or blocks models, by category or one by one. A blocked model is refused with error code 92 before anything runs.
 - A Data Retention rule says how long Wiro keeps what a run was given and what it made, counted from the end of the run. When the time is up that content is deleted; the run itself stays.
-- A PII Protection rule makes every text model run it covers hide personal data from the model, whatever the run itself asks for.
+- A PII Protection rule makes every text model run it covers hide personal data from the model, at the rule's level or higher, whatever the run itself asks for.
 - A refusal runs nothing and charges nothing. Work that is already running finishes and is charged, with two exceptions. A realtime session or a voice call ends after the turn that uses a limit up, and says why. A deployed agent whose own limit is used up pauses at its next step, even in the middle of a reply.
 - The connected project decides the workspace: a personal project uses the personal account's controls, a team project the team's. A call cannot switch workspaces.
 - \`get_controls\` shows the workspace, whether this connection can change its controls, every limit with what it used and what is left, every rule in plain words, who changed each limit and rule last, and which way in, API key and, in a team, member this connection's own runs count as. It marks the limits and rules that cover them.
@@ -815,11 +816,13 @@ To restrict one API key, give it its own limit or rule: that follows the key on 
 
 ## PII Protection rules
 
-- A rule works like \`run_model\`'s \`pii_protection\` set to "ai", for every text model run it covers: names, email addresses, phone numbers, ID and card numbers and addresses reach the model as placeholders such as [PERSON_1], and the answer comes back with the real values.
+- A rule sets the lowest level of \`run_model\`'s \`pii_protection\` for every text model run it covers: names, email addresses, phone numbers, ID and card numbers and addresses reach the model as placeholders such as [PERSON_1].
 - It covers text models (LLMs) only. Any other model gets its prompt as it was written, since one that makes pictures, video or sound would draw or say the placeholder. To hide personal data from such a model, send \`pii_protection\` "ai" with that run (playbook \`models\`).
-- "ai" is the one level a rule has. A run that asks for "off" or for nothing runs at "ai"; one that asks for "client" or "live" keeps that level.
+- \`level\` is "ai" (Hide from AI, the default: Wiro keeps the values and the answer comes back with them), "client" (This Browser Only: the values stay in the browser they were typed in) or "live" (Live Only: they show only while the page is open).
+- "client" and "live" count on wiro.ai only, where the person's own browser keeps the values. Under such a rule a run from anywhere else, this server's included, goes at "ai". Only the scopes \`account\` and \`member\` and the surface \`web\` can have them.
+- A run that asks for a lower level than the rule's, or for nothing, runs at the rule's level; one that asks for a higher level keeps it.
 - A rule covers runs that people and their programs start: the scopes \`account\`, \`member\`, \`project\` and \`surface\`, and of the surfaces \`web\`, \`api\`, \`mcp\`, \`llm-gateway\`, \`extension\` and \`apps\`. Deployed agents, Studio, the Workflow Agent and workflows are not covered; a deployed agent has a PII Protection setting of its own.
-- One rule that applies is enough: a narrower one adds nothing to the whole wallet's.
+- When several rules cover a run, the highest of their levels counts: a narrower rule adds something only when its level is higher than the whole wallet's.
 - Files are not checked.
 
 ## How limits and rules combine
@@ -827,7 +830,7 @@ To restrict one API key, give it its own limit or rule: that follows the key on 
 - Every limit and every rule that applies to a run must allow it: the whole wallet's, the member's and their departments' in a team, the key's, the surface's and the agent's.
 - A narrower rule cannot open what a wider one blocks. If the whole account's rule blocks video, a key's rule that allows video changes nothing: change the account's rule.
 - The refusal names the first limit or rule that stopped the work. \`check_model_access\` names every rule that blocks a model.
-- Data Retention and PII Protection refuse nothing. Of the Data Retention rules that apply to a run the shortest time wins, and for PII Protection one rule is enough.
+- Data Retention and PII Protection refuse nothing. Of the Data Retention rules that apply to a run the shortest time wins, and of the PII Protection rules the highest level.
 - A change applies to work that starts after it; work already running is not stopped, except a realtime session, a voice call or an agent once a limit is used up. An agent follows a change to its own limit or rule within about a minute.
 
 ## Change a limit or a rule
