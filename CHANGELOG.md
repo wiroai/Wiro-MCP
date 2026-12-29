@@ -37,6 +37,7 @@ Notable changes to `@wiro-ai/wiro-mcp`. Releases before 2.0.0 are described on t
 - A file that was sent with a chat message and deleted since, such as by a Data Retention rule, is still named with the
   message. `send_agent_message`, `get_agent_message`, `cancel_agent_message` and `get_agent_conversation` give it with an
   empty `url`, which a client that listed an earlier version takes too. Before, such a file was left out.
+- `get_account` names all four kinds of controls: what each does to a run, and whether this connection can change them.
 - The objects a workflow run and the rows of `list_workflow_runs` come in take keys a later version adds.
 
 ## 2.13.0 (2026-12-28)

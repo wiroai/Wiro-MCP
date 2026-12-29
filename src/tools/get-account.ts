@@ -6,15 +6,13 @@ import {
   errorResult,
   errorText,
   isPlainObject,
-  MODEL_ACCESS_URL,
   requireApiSuccess,
-  SPEND_LIMITS_URL,
   toNumber,
   truncate,
   unixToIso,
   type ApiEnvelope,
 } from '../utils/api.js';
-import { isLimitScope, isSurface, LIMIT_SCOPES, SURFACES } from '../utils/controls.js';
+import { CONTROLS_PAGES, isLimitScope, isSurface, LIMIT_SCOPES, listText, SURFACES } from '../utils/controls.js';
 import {
   isLimitedKeyAccess,
   KEY_ACCESS_CHANGER,
@@ -239,6 +237,10 @@ function transactionLines(transactions: z.infer<typeof transactionsSchema>): str
   return lines;
 }
 
+// The same people change all four kinds, so what Wiro says of the spend limits holds for each.
+const CONTROLS_RULES = `${listText(Object.values(CONTROLS_PAGES).map(page => page.name))} rules`;
+const CONTROLS_ADDRESSES = listText(Object.values(CONTROLS_PAGES).map(page => page.url));
+
 /**
  * Who changes the workspace's controls, as get_account says it; the controls tools are named only when they are
  * loaded. A Run or Read Access key is kept out by its project's Key Access, whatever its creator's role.
@@ -251,21 +253,22 @@ function controlsLine(
   limitsRead = true,
 ): string {
   if (isLimitedKeyAccess(keyAccess) && canManage !== true) {
-    return `${keyAccessCannot(keyAccess, 'change spend limits or Model Access rules')} ${KEY_ACCESS_CHANGER}`
+    return `${keyAccessCannot(keyAccess, `change ${CONTROLS_RULES}`)} ${KEY_ACCESS_CHANGER}`
       + `${controlsLoaded && limitsRead ? ' get_controls shows them all.' : ''}`;
   }
   if (canManage === false) {
     const who = kind === 'team' ? 'a team admin or the organization\'s owner' : 'the account owner';
     return controlsLoaded
-      ? `This connection can only read the spend limits and Model Access rules: ${who} changes them. get_controls shows them all.`
-      : `This connection can only read the spend limits and Model Access rules: ${who} changes them at ${SPEND_LIMITS_URL}.`;
+      ? `This connection can only read the ${CONTROLS_RULES}: ${who} changes them. get_controls shows them all.`
+      : `This connection can only read the ${CONTROLS_RULES}: ${who} changes them at ${CONTROLS_ADDRESSES}.`;
   }
   if (canManage === true) {
     return controlsLoaded
-      ? 'This connection can change them with manage_spend_limit and manage_model_access, after a change summary; get_controls shows the rules and what each limit used.'
-      : `They are managed at ${SPEND_LIMITS_URL} and ${MODEL_ACCESS_URL}.`;
+      ? 'This connection can change them with manage_spend_limit, manage_model_access, manage_data_retention and manage_pii_protection, '
+        + 'after a change summary; get_controls shows the rules and what each limit used.'
+      : `They are managed at ${CONTROLS_ADDRESSES}.`;
   }
-  return controlsLoaded ? 'get_controls shows the rules and what each limit used.' : `They are managed at ${SPEND_LIMITS_URL} and ${MODEL_ACCESS_URL}.`;
+  return controlsLoaded ? 'get_controls shows the rules and what each limit used.' : `They are managed at ${CONTROLS_ADDRESSES}.`;
 }
 
 export function registerGetAccount(server: McpServer, client: WiroClient, options: GetAccountOptions = {}): void {
@@ -283,7 +286,7 @@ export function registerGetAccount(server: McpServer, client: WiroClient, option
         + 'check that a charge or a credit landed. A USAGE (AGENT PLAN) row is AI usage an agent\'s plan covered: it moved '
         + 'no money, so it is no charge. In a team the wallet is shared, so the list holds the activity of '
         + 'the whole team. It also lists the workspace\'s spend limits and says whether this connection can change '
-        + `Spend Limits and Model Access rules${controlsLoaded ? ' (get_controls shows the rules)' : ''}.`,
+        + `${CONTROLS_RULES}${controlsLoaded ? ' (get_controls shows the rules)' : ''}.`,
       inputSchema: strictInput({
         recent_transactions: z.number().int().min(1).max(MAX_TRANSACTIONS).optional()
           .describe(`Also list this many of the wallet's latest transactions, newest first (1 to ${MAX_TRANSACTIONS}). Leave it out to read only the balance.`),
@@ -317,7 +320,7 @@ export function registerGetAccount(server: McpServer, client: WiroClient, option
         spendLimitsError: z.string().optional()
           .describe('Why the spend limits could not be read, when the balance could.'),
         controls: z.object({
-          canManage: z.boolean().describe('Whether this connection can change the Spend Limits and Model Access rules.'),
+          canManage: z.boolean().describe(`Whether this connection can change the ${CONTROLS_RULES}.`),
         }).optional(),
         keyAccess: z.enum(['full', 'run', 'read']).optional()
           .describe('The Key Access of the connected project\'s API key when it limits the key: run (find and run models and workflows, and track its tasks) or read (find models, read prices and saved workflows, and read its own tasks and balance). Absent for a Full Access key and when Wiro does not say. Only someone signed in to wiro.ai can change it.'),
@@ -392,7 +395,8 @@ export function registerGetAccount(server: McpServer, client: WiroClient, option
         // A Run or Read Access key never changes controls, also when Wiro could not say so.
         if (canManage === undefined && isLimitedKeyAccess(keyAccess)) canManage = false;
         lines.push('', 'A used-up spend limit refuses new work (error code 93) even when the wallet has money, '
-          + 'and a Model Access rule can block a model (error code 92).');
+          + 'and a Model Access rule can block a model (error code 92). A Data Retention rule can delete the content of a run '
+          + 'some time after it ends, and a PII Protection rule can hide personal data from text models.');
         lines.push(controlsLine(canManage, controlsKind, controlsLoaded, keyAccess, spendLimits !== undefined));
         if (workspace.role === 'member') {
           lines.push('Only a team admin can deploy an agent in this team. Starting, changing or paying for a team agent '
