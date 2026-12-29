@@ -442,3 +442,20 @@ export const modelChangesOutputSchema = {
     successor: changeModelSchema.nullable().describe('The model to use instead, when one is named.'),
   }).loose()),
 };
+
+export const modelRegionsOutputSchema = {
+  regions: z.array(z.object({
+    region: z.string().describe('The region\'s id, for `region`.'),
+    name: z.string(),
+    location: z.string().nullable().describe('Where it is; null when the provider\'s API names no region.'),
+    hostedBy: z.enum(['wiro', 'provider'])
+      .describe('wiro: servers that Wiro operates. provider: the region of the model provider\'s API that Wiro calls.'),
+    models: z.number().int().describe('How many models run there, of those the category and the search leave.'),
+  }).loose()),
+  total: z.number().int().describe('How many models match.'),
+  models: z.array(changeModelSchema.extend({
+    categories: z.array(z.string()),
+    regions: z.array(z.string()).describe('The ids of the regions it runs in.'),
+  }).loose()).describe('The matching models; empty when no region, category or search was given.'),
+  nextStart: z.number().int().nullable().describe('The `start` of the next page, null on the last one.'),
+};

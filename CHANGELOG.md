@@ -11,6 +11,14 @@ Notable changes to `@wiro-ai/wiro-mcp`. Releases before 2.0.0 are described on t
   for. At `client` and `live` the person's own browser keeps the values, so these two count on wiro.ai only: they are for the
   whole wallet, a team member or the `web` surface, and a run from anywhere else goes at `ai` under such a rule. A set without
   a level never lowers a rule that is there.
+- `list_model_regions` (models group): where Wiro's models run, the list on wiro.ai/product/model-regions.
+  - Without an argument it lists the regions with how many models each has. `region`, `category` and `search` list the
+    models that match, each with its regions, 50 at a time (`start`, `limit`).
+  - `region` takes a region's id or a word of its name or place: "eu-south1", "Istanbul", or "US" for every region in
+    the US. A region Wiro does not have is refused with the list of those it has.
+  - A region is a place where Wiro operates servers or, for a model provider's model, the region of the provider's API
+    that Wiro calls; the provider may run a request elsewhere. The `models` playbook says so too.
+- `WiroClient.modelRegions()` calls `/Tool/Regions`.
 
 ### Changed
 

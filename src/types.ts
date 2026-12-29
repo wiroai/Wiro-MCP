@@ -351,6 +351,31 @@ export interface ModelChangesResponse {
   pricechanges: ModelPriceChange[];
 }
 
+/** A place models run: one where Wiro operates servers, or the region of a model provider's API. */
+export interface ModelRegion {
+  id: string;
+  name: string;
+  /** null when the provider's API names no region. */
+  location: string | null;
+  hostedby: 'wiro' | 'provider';
+  /** How many models run there. */
+  total: number;
+}
+
+/** A model in the list of regions, with the ids of the regions it runs in. */
+export interface ModelRegionModel extends ModelChangeModel {
+  categories: string[];
+  regions: string[];
+}
+
+export interface ModelRegionsResponse {
+  result: boolean;
+  errors: Array<{ message: string }>;
+  total: number;
+  regions: ModelRegion[];
+  models: ModelRegionModel[];
+}
+
 export interface FileUploadItem {
   id: string;
   name: string;
