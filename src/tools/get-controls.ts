@@ -512,7 +512,7 @@ export function registerGetControls(server: McpServer, client: WiroClient): void
           line: (rule, list) => retentionRuleLine(rule, list, caller),
           none: 'No Data Retention rules: what runs were given and what they made stays as usual.',
           some: list => 'Every rule that applies to a run counts, and the shortest time wins. Agents, Studio and the Workflow Agent keep '
-            + `the content of their runs at least ${keepWords(list.agentKeepSeconds)}. Deleted content cannot be brought back; the run itself stays.`,
+            + `their chats and the content of their runs at least ${keepWords(list.agentKeepSeconds)}. Deleted content cannot be brought back; the run itself stays.`,
         });
         const pii = valueSection('pii-protection', piiRead, {
           view: rule => piiRuleView(rule, caller),

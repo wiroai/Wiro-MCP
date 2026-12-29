@@ -26,8 +26,8 @@ const DAY = 86_400;
 /** The longest time Wiro takes in a rule: ten years. */
 export const MAX_KEEP_SECONDS = 3_650 * DAY;
 
-/** How long agents, Studio and the Workflow Agent keep their content at least, where the list does not say it. */
-const AGENT_KEEP_SECONDS = 3 * DAY;
+/** How long agents, Studio and the Workflow Agent keep their chats and runs at least, where the list does not say it. */
+const AGENT_KEEP_SECONDS = DAY;
 
 /** The ways in whose runs an agent, Studio or the Workflow Agent starts. */
 const AGENT_SURFACES: readonly string[] = ['agent', 'studio', 'workflow-agent'];
@@ -39,7 +39,7 @@ export interface RetentionRule extends RuleBase {
 }
 
 export interface RetentionList extends RulesOf<RetentionRule> {
-  /** What agents, Studio and the Workflow Agent keep at least, so that they can finish their work. */
+  /** What agents, Studio and the Workflow Agent keep at least: an agent answers from what was said before. */
   agentKeepSeconds: number;
 }
 
@@ -76,16 +76,33 @@ export function realKeepSeconds(rule: RuleTarget & { keepSeconds: number }, agen
 /** How far an agent's activity log goes back, with a rule or without one. */
 const LOG_DAYS = 180;
 
-/** Records that belong to no run. They go by their own age, every night, in whole days, and never under `leastDays`. */
+/** The chats with agents, Studio and the Workflow Agent that a rule covers, in words. */
+function chatsText({ scope, target }: RuleTarget): string {
+  if (scope === 'agent') return 'the agent\'s chats';
+  if (scope === 'surface') return target === 'agent' ? 'agents\' chats' : `chats with ${target === 'studio' ? 'Studio' : 'the Workflow Agent'}`;
+  const chats = 'chats with agents, Studio and the Workflow Agent';
+  return scope === 'account' ? chats : `the ${scope === 'member' ? 'member' : 'key'}'s ${chats}`;
+}
+
+/**
+ * What a rule deletes besides runs, also from before the rule: chats by the age of each message, soon after the rule is
+ * saved, and the other two in whole days, every day.
+ */
 const RECORDS = [
   {
-    kind: 'agents',
-    // A member's or a project's rule is about runs only.
+    kind: 'chats',
+    // A chat counts on one of three ways in, however its messages were sent.
+    covers: (rule: RuleTarget) => rule.scope !== 'surface' || AGENT_SURFACES.includes(rule.target),
+    teamOnly: false,
+    what: chatsText,
+  },
+  {
+    kind: 'logs',
+    // A member's or a key's rule covers nothing of an agent as a whole.
     covers: (rule: RuleTarget) => rule.scope === 'account' || rule.scope === 'agent' || (rule.scope === 'surface' && rule.target === 'agent'),
     teamOnly: false,
-    leastDays: 30,
-    // A longer time than the log's own is about the chats alone.
-    what: (rule: RuleTarget, days: number) => `${rule.scope === 'agent' ? 'the agent\'s' : 'agents\''} chats${days <= LOG_DAYS ? ' and activity log' : ''}`,
+    leastDays: 1,
+    what: (rule: RuleTarget) => (rule.scope === 'agent' ? 'the agent\'s activity log' : 'agents\' activity logs'),
   },
   {
     kind: 'team',
@@ -99,17 +116,23 @@ const RECORDS = [
 
 export type RecordKind = typeof RECORDS[number]['kind'];
 
-/** The records a rule decides about besides runs, each with how many days of them stay. */
+/** What a rule decides about besides runs, each with how long it really stays. */
 export function recordsOf(
   rule: RuleTarget & { keepSeconds: number },
+  agentKeepSeconds: number,
   workspace: ControlsWorkspace['kind'],
-): Array<{ kind: RecordKind; what: string; days: number }> {
+): Array<{ kind: RecordKind; what: string; keepSeconds: number }> {
   return RECORDS
     .filter(records => records.covers(rule) && (!records.teamOnly || workspace === 'team'))
-    .map(records => {
-      const days = Math.max(records.leastDays, Math.ceil(rule.keepSeconds / DAY));
-      return { kind: records.kind, what: records.what(rule, days), days };
-    });
+    .map(records => ({
+      kind: records.kind,
+      what: records.what(rule),
+      keepSeconds: 'leastDays' in records
+        ? Math.max(records.leastDays, Math.ceil(rule.keepSeconds / DAY)) * DAY
+        : Math.max(agentKeepSeconds, rule.keepSeconds),
+    }))
+    // A longer time than the log's own changes nothing about it.
+    .filter(records => records.kind !== 'logs' || records.keepSeconds <= LOG_DAYS * DAY);
 }
 
 /** A Data Retention rule in plain words: "content is deleted 5 minutes after a run ends", and the records that go with it. */
@@ -120,7 +143,7 @@ export function retentionWords(rule: RuleTarget & { keepSeconds: number }, agent
     : ` (the rule says ${keepWords(rule.keepSeconds)}, and agents, Studio and the Workflow Agent keep theirs at least ${keepWords(agentKeepSeconds)})`;
   return [
     `content is deleted ${goesText(real, 'after a run ends')}${floor}`,
-    ...recordsOf(rule, kind).map(({ what, days }) => `${what} after ${days} days`),
+    ...recordsOf(rule, agentKeepSeconds, kind).map(({ what, keepSeconds }) => `${what} after ${keepWords(keepSeconds)}`),
   ].join('; ');
 }
 

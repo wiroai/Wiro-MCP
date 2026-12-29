@@ -421,17 +421,20 @@ whichever way they come in.
 A Data Retention rule says how long Wiro keeps the content of a run after the run ends, from
 right away (about half a minute) up, for the whole wallet, one team member, one API key, one
 way in or one agent. When the time is up, the prompt, the settings, the files the run was
-given, its answer and its output files are deleted, and so are the files that were given to
-an agent or that it sent in its chat. Files you uploaded and used in a run go too, also from
-Uploaded Files, with the last run that used them. The run itself stays, with its model, time,
-status and price, and so do uploaded files that no run ever used, saved workflows and their
-files, training runs and the models they made, what was written in a chat with Studio or the
-Workflow Agent, and what you published. Every rule that applies to a run counts, and the
-shortest time wins. Agents, Studio and the Workflow Agent keep the content of their runs at
-least 3 days, so that they can finish their work. A rule for the whole wallet also deletes
-older records every night: the chats and activity log of deployed agents, never sooner than
-after 30 days, and in a team what Wiro's own apps keep for its admins, never sooner than after
-7 days. A model's provider keeps its own copy by its own rules.
+given, its answer and its output files are deleted. Files you uploaded and used in a run go
+too, also from Uploaded Files, with the last run that used them. The run itself stays, with its
+model, time, status and price, and so do uploaded files that no run ever used, saved workflows
+and their files, training runs and the models they made, and what you published. Every rule
+that applies to a run counts, and the shortest time wins. A model's provider keeps its own copy
+by its own rules.
+
+Chats with agents, Studio and the Workflow Agent go by these rules too: each message by its own
+age, with everything before it in the chat, the runs the agent started for it, the files in it
+and the agent's own copy. A rule for a member or an API key covers the chats they write in. An
+agent answers from what was said before, so these chats and the content of these runs are kept
+at least 1 day. A rule for the whole wallet also deletes older records every day: the
+activity logs of deployed agents, never sooner than after 1 day, and in a team what Wiro's own
+apps keep for its admins, never sooner than after 7 days.
 
 A PII Protection rule makes every text model run it covers hide personal data from the model,
 as `pii_protection` `"ai"` does, whatever the run itself asks for: the runs of the whole

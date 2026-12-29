@@ -29,7 +29,7 @@ const row = fields => ({
   guid: 'd-1', scope: 'account', target: '', keepseconds: 7 * DAY, createdat: 100, updatedat: 100, updatedby: null, targetlabel: null, ...fields,
 });
 const list = (rules, workspace = ADMIN, caller = CALLER) => ({
-  result: true, errors: [], rules, choices: [{ keepseconds: 0, label: 'Right away' }], agentkeepseconds: 3 * DAY, workspace, ...(caller ? { caller } : {}),
+  result: true, errors: [], rules, choices: [{ keepseconds: 0, label: 'Right away' }], agentkeepseconds: DAY, workspace, ...(caller ? { caller } : {}),
 });
 const ACCOUNT = row({ guid: 'd-acc' });
 const KEY = row({ guid: 'd-key', scope: 'project', target: '48211', targetlabel: 'Production', keepseconds: 300 });
@@ -49,7 +49,7 @@ const NOT_FOUND_ROUTE = refusal(404, 'Parsing url error.');
 
 /**
  * What DataRetention/Preview answers: the rule Set would replace, the finished runs that still hold their content, and
- * what the first night takes of the records that go by their own age. capped: Wiro stopped counting there.
+ * what is past its time already of the chats and records that go by their own age. capped: Wiro stopped counting there.
  */
 const preview = (replaces, runs, { capped = false, records = {} } = {}) => ({
   result: true, errors: [], replaces, earlier: { runs, capped }, records: { agentmessages: 0, agentchats: 0, teamactivity: 0, capped: false, ...records },
@@ -150,18 +150,18 @@ test('get_controls lists the Data Retention rules in plain words, with what they
   for (const line of [
     '**Changes:** this connection can change these Spend Limits, Model Access, Data Retention and PII Protection rules, with manage_spend_limit, manage_model_access, manage_data_retention and manage_pii_protection. Every change shows a summary first and waits for the user\'s yes.',
     '### Data Retention rules (5)',
-    '- Rule for the whole team: content is deleted 7 days after a run ends; agents\' chats and activity log after 30 days; the team\'s records in Wiro\'s apps after 7 days (rule_guid `d-acc`)',
-    '- Rule for the API key of project `Production` (id `48211`), the key this connection uses: content is deleted 5 minutes after a run ends (rule_guid `d-key`)',
-    `- Rule for agent \`Sales Bot\` (guid \`${AGENT}\`): content is deleted 3 days after a run ends (the rule says right away, and agents, Studio and the Workflow Agent keep theirs at least 3 days); the agent's chats and activity log after 30 days (rule_guid \`d-bot\`)`,
-    `- Rule for team member \`Jane Doe\` (user id \`${JANE}\`), the person this connection acts as: content is deleted right away, about half a minute after a run ends (rule_guid \`d-jane\`; last changed by \`Jane Doe\`, the person this connection acts as, on November 19, 2026 at 14:02 UTC)`,
+    '- Rule for the whole team: content is deleted 7 days after a run ends; chats with agents, Studio and the Workflow Agent after 7 days; agents\' activity logs after 7 days; the team\'s records in Wiro\'s apps after 7 days (rule_guid `d-acc`)',
+    '- Rule for the API key of project `Production` (id `48211`), the key this connection uses: content is deleted 5 minutes after a run ends; the key\'s chats with agents, Studio and the Workflow Agent after 1 day (rule_guid `d-key`)',
+    `- Rule for agent \`Sales Bot\` (guid \`${AGENT}\`): content is deleted 1 day after a run ends (the rule says right away, and agents, Studio and the Workflow Agent keep theirs at least 1 day); the agent's chats after 1 day; the agent's activity log after 1 day (rule_guid \`d-bot\`)`,
+    `- Rule for team member \`Jane Doe\` (user id \`${JANE}\`), the person this connection acts as: content is deleted right away, about half a minute after a run ends; the member's chats with agents, Studio and the Workflow Agent after 1 day (rule_guid \`d-jane\`; last changed by \`Jane Doe\`, the person this connection acts as, on November 19, 2026 at 14:02 UTC)`,
     '- Rule for Wiro\'s apps (surface `apps`): content is deleted 30 days after a run ends; the team\'s records in Wiro\'s apps after 30 days (rule_guid `d-apps`)',
-    'Every rule that applies to a run counts, and the shortest time wins. Agents, Studio and the Workflow Agent keep the content of their runs at least 3 days. Deleted content cannot be brought back; the run itself stays.',
+    'Every rule that applies to a run counts, and the shortest time wins. Agents, Studio and the Workflow Agent keep their chats and the content of their runs at least 1 day. Deleted content cannot be brought back; the run itself stays.',
     'No PII Protection rules: a run hides personal data only when its own request asks for it.',
   ]) assert.ok(lines.includes(line), `missing line: ${line}\n\n${text}`);
   assert.match(text, new RegExp(`^Dashboard: .*, ${PAGE.replace(/[?.]/g, '\\$&')} and https://wiro\\.ai/panel/controls/pii-protection\\?workspace=${TEAM}$`, 'm'));
   assert.deepEqual(data.dataRetentionRules[1], {
     guid: 'd-key', scope: 'project', target: '48211', targetName: 'Production', thisConnection: true, updatedAt: 100,
-    keepSeconds: 300, summary: 'content is deleted 5 minutes after a run ends',
+    keepSeconds: 300, summary: 'content is deleted 5 minutes after a run ends; the key\'s chats with agents, Studio and the Workflow Agent after 1 day',
   });
   assert.equal(data.dataRetentionRules.length, 5, 'a scope this version does not know is left out');
   assert.equal(data.dataRetentionUrl, PAGE);
@@ -209,11 +209,12 @@ test('a set shows whose runs, the time in words, the rule it replaces and the ea
   for (const line of [
     '## Change a Data Retention rule? (nothing changed yet)',
     '**Rule for:** the whole team',
-    '**Before:** content is deleted 7 days after a run ends; agents\' chats and activity log after 30 days; the team\'s records in Wiro\'s apps after 7 days',
-    '**After:** content is deleted 30 days after a run ends; agents\' chats and activity log after 30 days; the team\'s records in Wiro\'s apps after 30 days',
+    '**Before:** content is deleted 7 days after a run ends; chats with agents, Studio and the Workflow Agent after 7 days; agents\' activity logs after 7 days; the team\'s records in Wiro\'s apps after 7 days',
+    '**After:** content is deleted 30 days after a run ends; chats with agents, Studio and the Workflow Agent after 30 days; agents\' activity logs after 30 days; the team\'s records in Wiro\'s apps after 30 days',
     '**Earlier runs:** 1,234 finished runs this rule covers still hold their content, and this change leaves it there. Set `earlier` to true only when the user asks for it to be deleted too',
-    '- What goes: the prompt, the settings and the files a run was given, its answer and its output files, and the files that were given to an agent or that it sent in its chat. Files that were uploaded and used in a run go too, also from Uploaded Files: with the last run that used them, at the earliest 15 minutes after it.',
-    '- What stays: each run with its model, time, status and price; uploaded files that no run ever used; saved workflows and their files; training runs and the models they made; what was written in a chat with Studio or the Workflow Agent, until that chat is deleted; and what was published.',
+    '- What goes: the prompt, the settings and the files a run was given, its answer and its output files. Files that were uploaded and used in a run go too, also from Uploaded Files: with the last run that used them, at the earliest 15 minutes after it.',
+    '- In a chat with an agent, Studio or the Workflow Agent each message goes by its own age, with everything before it in the chat, the runs the agent started for it and the files in it, and the agent forgets it too. Newer messages stay.',
+    '- What stays: each run with its model, time, status and price; uploaded files that no run ever used; saved workflows and their files; training runs and the models they made; an agent\'s memory and the files it keeps; and what was published.',
     '- It counts for runs that start from now on. Deleted content cannot be brought back, so save what a run made before its time is up.',
     '- Runs that already ended and still wait for their time follow the longer time too.',
     '- The steps of a workflow go together, counted from the end of the whole run.',
@@ -240,10 +241,14 @@ test('a confirm saves exactly what its summary showed, without earlier runs unle
   const plain = await call(routes, { action: 'set', scope: 'project', project: 'Staging', keep_seconds: 0 });
   assert.ok(plain.lines.includes('## Set a Data Retention rule? (nothing changed yet)'), plain.text);
   assert.ok(plain.lines.includes('**Before:** no rule, so the content of these runs stays as usual'));
-  assert.ok(plain.lines.includes('**After:** content is deleted right away, about half a minute after a run ends'));
+  assert.ok(plain.lines.includes('**After:** content is deleted right away, about half a minute after a run ends; the key\'s chats with agents, Studio and the Workflow Agent after 1 day'), plain.text);
   assert.ok(plain.lines.includes('**Earlier runs:** 1 finished run this rule covers still holds its content, and this change leaves it there. Set `earlier` to true only when the user asks for it to be deleted too'));
-  assert.deepEqual(plain.data.warnings, ['A result is there for only about half a minute after its run ended. What nobody saved by then is gone, and making it again is a new charge.']);
-  assert.ok(plain.data.notes.includes('Agents, Studio and the Workflow Agent keep the content of their runs at least 3 days, so that they can finish their work.'));
+  assert.deepEqual(plain.data.warnings, [
+    'A result is there for only about half a minute after its run ended. What nobody saved by then is gone, and making it again is a new charge.',
+    'Soon after this change the rule also deletes what is older than 1 day in the key\'s chats with agents, Studio and the Workflow Agent, from before this change too. That cannot be undone.',
+  ]);
+  assert.ok(plain.data.notes.includes('Agents, Studio and the Workflow Agent keep their chats and the content of their runs at least 1 day, because an agent answers from what was said before.'));
+  assert.ok(plain.data.notes.includes('Messages from before January 2027 do not say which API key sent them, so this rule leaves those alone.'));
   assert.equal(Object.hasOwn(plain.data.nextAction.arguments, 'earlier'), false);
 
   const done = await call(routes, plain.data.nextAction.arguments);
@@ -255,7 +260,7 @@ test('a confirm saves exactly what its summary showed, without earlier runs unle
   assert.deepEqual(done.lines.slice(0, 4), [
     '## Data Retention rule saved', '',
     '**Rule for:** the API key of project id `7`',
-    '**Now:** content is deleted right away, about half a minute after a run ends',
+    '**Now:** content is deleted right away, about half a minute after a run ends; the key\'s chats with agents, Studio and the Workflow Agent after 1 day',
   ]);
   assert.doesNotMatch(done.text, /Earlier runs|What goes/);
   assert.deepEqual(done.data.notes, ['It counts for runs that start from now on. Deleted content cannot be brought back, so save what a run made before its time is up.']);
@@ -316,28 +321,30 @@ test('a count that Wiro stopped reads as at least that many, and none counted in
   assert.deepEqual(uncounted.data.earlierRuns, { count: 0, atLeast: true, deleted: true });
 });
 
-test('the summary counts the records that the first night takes', async () => {
-  const nightly = async (records, args = { scope: 'account' }) => (await call(
+test('the summary counts what is past its time already in chats and records', async () => {
+  const older = async (records, args = { scope: 'account' }) => (await call(
     { '/DataRetention/List': list([]), '/UserAgent/MyAgents': AGENTS, '/DataRetention/Preview': preview(null, 0, { records }) },
     { action: 'set', keep_seconds: 30 * DAY, ...args },
   )).data.warnings;
-  assert.deepEqual(await nightly({ agentmessages: 1240, agentchats: 37, teamactivity: 1 }), [
-    'Every night the rule also deletes agents\' chats and activity log from more than 30 days ago, from before this change too: 1,240 messages in 37 chats the first night. That cannot be undone.',
-    'Every night the rule also deletes the team\'s records in Wiro\'s apps from more than 30 days ago, from before this change too: 1 record the first night. That cannot be undone.',
+  assert.deepEqual(await older({ agentmessages: 1240, agentchats: 37, teamactivity: 1 }), [
+    'Soon after this change the rule also deletes what is older than 30 days in chats with agents, Studio and the Workflow Agent, from before this change too: 1,240 messages in 37 chats now. That cannot be undone.',
+    'Every day the rule also deletes agents\' activity logs from more than 30 days ago, from before this change too. That cannot be undone.',
+    'Every day the rule also deletes the team\'s records in Wiro\'s apps from more than 30 days ago, from before this change too: 1 record the first day. That cannot be undone.',
   ]);
-  assert.deepEqual(await nightly({ agentmessages: 10000, agentchats: 1, capped: true }, { scope: 'agent', agent: 'Sales Bot' }), [
-    'Every night the rule also deletes the agent\'s chats and activity log from more than 30 days ago, from before this change too: at least 10,000 messages in 1 chat the first night. That cannot be undone.',
+  assert.deepEqual(await older({ agentmessages: 10000, agentchats: 1, capped: true }, { scope: 'agent', agent: 'Sales Bot' }), [
+    'Soon after this change the rule also deletes what is older than 30 days in the agent\'s chats, from before this change too: at least 10,000 messages in 1 chat now. That cannot be undone.',
+    'Every day the rule also deletes the agent\'s activity log from more than 30 days ago, from before this change too. That cannot be undone.',
   ]);
 });
 
 test('a rule of more than 180 days says nothing of an agent\'s activity log, which never goes back further', async () => {
   const set = days => call({ '/DataRetention/List': list([]), '/DataRetention/Preview': preview(null, 0) }, { action: 'set', scope: 'account', keep_seconds: days * DAY });
   const half = await set(180);
-  assert.ok(half.lines.includes('**After:** content is deleted 180 days after a run ends; agents\' chats and activity log after 180 days; the team\'s records in Wiro\'s apps after 180 days'), half.text);
+  assert.ok(half.lines.includes('**After:** content is deleted 180 days after a run ends; chats with agents, Studio and the Workflow Agent after 180 days; agents\' activity logs after 180 days; the team\'s records in Wiro\'s apps after 180 days'), half.text);
   assert.ok((await set(3650)).lines.some(line => line.startsWith('**After:** content is deleted 10 years after a run ends;')), 'the longest time Wiro takes');
   const year = await set(365);
-  assert.ok(year.lines.includes('**After:** content is deleted 1 year after a run ends; agents\' chats after 365 days; the team\'s records in Wiro\'s apps after 365 days'), year.text);
-  assert.ok(year.data.warnings.includes('Every night the rule also deletes agents\' chats from more than 365 days ago, from before this change too. That cannot be undone.'), year.text);
+  assert.ok(year.lines.includes('**After:** content is deleted 1 year after a run ends; chats with agents, Studio and the Workflow Agent after 1 year; the team\'s records in Wiro\'s apps after 1 year'), year.text);
+  assert.ok(year.data.warnings.includes('Soon after this change the rule also deletes what is older than 1 year in chats with agents, Studio and the Workflow Agent, from before this change too. That cannot be undone.'), year.text);
   assert.doesNotMatch(year.text, /activity log/);
 });
 
@@ -386,20 +393,20 @@ test('the summary warns when another rule already decides, and when this one dec
   );
   assert.deepEqual(idle.data.warnings, ['The rule for the whole team already deletes this content 1 hour after a run ends, and the shortest time wins, so this rule changes nothing while that one is there.']);
 
-  // For an agent both rules come to the 3 days it keeps at least.
+  // For an agent both rules come to the 1 day it keeps at least.
   const floor = await call(
     { '/DataRetention/List': list([row({ guid: 'd-acc', keepseconds: 3600 })]), '/UserAgent/MyAgents': AGENTS, '/DataRetention/Preview': preview(null, 0) },
     { action: 'set', scope: 'agent', agent: 'Sales Bot', keep_seconds: 60 },
   );
-  assert.ok(floor.lines.includes('**After:** content is deleted 3 days after a run ends (the rule says 1 minute, and agents, Studio and the Workflow Agent keep theirs at least 3 days); the agent\'s chats and activity log after 30 days'), floor.text);
-  assert.deepEqual(floor.data.warnings, ['The rule for the whole team already deletes this content 3 days after a run ends, and the shortest time wins, so this rule changes nothing while that one is there.'], 'and nothing about records that rule deletes already');
-  // An answer that does not say how long agents keep theirs stands for the same 3 days.
+  assert.ok(floor.lines.includes('**After:** content is deleted 1 day after a run ends (the rule says 1 minute, and agents, Studio and the Workflow Agent keep theirs at least 1 day); the agent\'s chats after 1 day; the agent\'s activity log after 1 day'), floor.text);
+  assert.deepEqual(floor.data.warnings, ['The rule for the whole team already deletes this content 1 day after a run ends, and the shortest time wins, so this rule changes nothing while that one is there.'], 'and nothing about chats and records that rule deletes already');
+  // An answer that does not say how long agents keep theirs stands for the same day.
   const { agentkeepseconds: _said, ...unsaid } = list([]);
   const silent = await call(
     { '/DataRetention/List': unsaid, '/UserAgent/MyAgents': AGENTS, '/DataRetention/Preview': preview(null, 0) },
     { action: 'set', scope: 'agent', agent: 'Sales Bot', keep_seconds: 60 },
   );
-  assert.match(silent.data.after.summary, /^content is deleted 3 days after a run ends \(the rule says 1 minute, /);
+  assert.match(silent.data.after.summary, /^content is deleted 1 day after a run ends \(the rule says 1 minute, /);
 
   // A short rule for everything also decides for a project that was to keep its content longer.
   const wide = await call(
@@ -407,8 +414,9 @@ test('the summary warns when another rule already decides, and when this one dec
     { action: 'set', scope: 'account', keep_seconds: 300 },
   );
   assert.ok(wide.data.warnings.includes('A narrower rule keeps content longer: the API key of project `Archive` (id `7`). The shortest time wins, so this rule decides for those runs too.'), wide.text);
-  assert.ok(wide.data.warnings.includes('Every night the rule also deletes agents\' chats and activity log from more than 30 days ago, from before this change too. That cannot be undone.'), wide.text);
-  assert.ok(wide.data.warnings.includes('Every night the rule also deletes the team\'s records in Wiro\'s apps from more than 7 days ago, from before this change too. That cannot be undone.'), wide.text);
+  assert.ok(wide.data.warnings.includes('Soon after this change the rule also deletes what is older than 1 day in chats with agents, Studio and the Workflow Agent, from before this change too. That cannot be undone.'), wide.text);
+  assert.ok(wide.data.warnings.includes('Every day the rule also deletes agents\' activity logs from more than 1 day ago, from before this change too. That cannot be undone.'), wide.text);
+  assert.ok(wide.data.warnings.includes('Every day the rule also deletes the team\'s records in Wiro\'s apps from more than 7 days ago, from before this change too. That cannot be undone.'), wide.text);
 });
 
 test('the rule for all agents is a wider one for each of them, like the whole wallet\'s', async () => {
@@ -426,20 +434,25 @@ test('the rule for all agents is a wider one for each of them, like the whole wa
   assert.deepEqual(await setFor([row({ keepseconds: 50 * DAY }), agents(40)], one(60)), await setFor([agents(40)], one(60)));
   // This rule is the shorter one, also for the chats and the log.
   assert.deepEqual(await setFor([agents(60), row({ keepseconds: 90 * DAY })], one(40)), [
-    'Every night the rule also deletes the agent\'s chats and activity log from more than 40 days ago, from before this change too. That cannot be undone.',
+    'Soon after this change the rule also deletes what is older than 40 days in the agent\'s chats, from before this change too. That cannot be undone.',
+    'Every day the rule also deletes the agent\'s activity log from more than 40 days ago, from before this change too. That cannot be undone.',
   ]);
   assert.deepEqual(await setFor([row({ ...BOT, keepseconds: 60 * DAY }), KEY], { scope: 'surface', surface: 'agent', keep_seconds: 40 * DAY }), [
     `A narrower rule keeps content longer: agent \`Sales Bot\` (guid \`${AGENT}\`). The shortest time wins, so this rule decides for those runs too.`,
-    'Every night the rule also deletes agents\' chats and activity log from more than 40 days ago, from before this change too. That cannot be undone.',
+    'Soon after this change the rule also deletes what is older than 40 days in agents\' chats, from before this change too. That cannot be undone.',
+    'Every day the rule also deletes agents\' activity logs from more than 40 days ago, from before this change too. That cannot be undone.',
   ]);
   // No other way in is covered by the rule for agents.
-  assert.deepEqual(await setFor([agents(40)], { scope: 'surface', surface: 'studio', keep_seconds: 60 * DAY }), []);
+  assert.deepEqual(await setFor([agents(40)], { scope: 'surface', surface: 'studio', keep_seconds: 60 * DAY }), [
+    'Soon after this change the rule also deletes what is older than 60 days in chats with Studio, from before this change too. That cannot be undone.',
+  ]);
+  assert.deepEqual(await setFor([], { scope: 'surface', surface: 'api', keep_seconds: 60 * DAY }), [], 'and a chat counts on one of these three ways in only');
 });
 
 test('a personal account has no team records, and a member of the team can have a rule', async () => {
   const personal = await call({ '/DataRetention/List': list([], PERSONAL), '/DataRetention/Preview': preview(null, 0) }, { action: 'set', scope: 'account', keep_seconds: DAY });
   assert.ok(personal.lines.includes('**Rule for:** the whole account'), personal.text);
-  assert.ok(personal.lines.includes('**After:** content is deleted 1 day after a run ends; agents\' chats and activity log after 30 days'), personal.text);
+  assert.ok(personal.lines.includes('**After:** content is deleted 1 day after a run ends; chats with agents, Studio and the Workflow Agent after 1 day; agents\' activity logs after 1 day'), personal.text);
   assert.doesNotMatch(personal.text, /records in Wiro/);
   assert.equal(personal.data.dashboardUrl, 'https://wiro.ai/panel/controls/data-retention?workspace=personal');
 
@@ -460,13 +473,14 @@ test('a removal says what stays kept and which rule still applies, then removes 
   for (const line of [
     '## Remove a Data Retention rule? (nothing changed yet)',
     '**Rule for:** the API key of project `Production` (id `48211`), the key this connection uses',
-    '**It reads:** content is deleted 5 minutes after a run ends',
+    '**It reads:** content is deleted 5 minutes after a run ends; the key\'s chats with agents, Studio and the Workflow Agent after 1 day',
     '- Once it is removed, new runs keep their content as usual, and so do runs that still wait for their time, unless another rule covers them.',
-    '- The rule for the whole team still applies: content is deleted 7 days after a run ends; agents\' chats and activity log after 30 days; the team\'s records in Wiro\'s apps after 7 days.',
+    '- The rule for the whole team still applies: content is deleted 7 days after a run ends; chats with agents, Studio and the Workflow Agent after 7 days; agents\' activity logs after 7 days; the team\'s records in Wiro\'s apps after 7 days.',
+    '- The key\'s chats with agents, Studio and the Workflow Agent stay as usual too, unless another rule covers them.',
     '- Content that is deleted already cannot be brought back.',
   ]) assert.ok(summary.lines.includes(line), `missing line: ${line}\n\n${summary.text}`);
-  // A key's rule is about runs alone.
-  assert.doesNotMatch(summary.text, /stay as usual too/);
+  // A key's rule covers nothing of an agent as a whole.
+  assert.doesNotMatch(summary.text, /activity logs stay/);
   assert.deepEqual(summary.fake.paths(), ['/DataRetention/List']);
 
   const done = await call(routes, summary.data.nextAction.arguments);
@@ -479,7 +493,8 @@ test('a removal says what stays kept and which rule still applies, then removes 
 
   // The records that such a rule deletes by their age stay as well then.
   const records = [
-    'Agents\' chats and activity log stay as usual too, unless another rule covers them.',
+    'Chats with agents, Studio and the Workflow Agent stay as usual too, unless another rule covers them.',
+    'Agents\' activity logs stay as usual too, unless another rule covers them.',
     'The team\'s records in Wiro\'s apps stay as usual too, unless another rule covers them.',
     'Content that is deleted already cannot be brought back.',
   ];
@@ -623,7 +638,7 @@ test('the tool says when earlier runs go, and nothing here promises more than th
     /Any other whole number of seconds up to 315360000 \(ten years\) works too/,
     /An LLM turn that ended with tool calls waits for the turn that answers them, an hour at most, and the turns before it wait with it\./,
     /`earlier` true also deletes the content of finished runs it covers, each once its time is up\. Set it only when the user asked for earlier runs too/,
-    /Agents, Studio and the Workflow Agent keep the content of their runs at least 3 days/,
+    /Agents, Studio and the Workflow Agent keep their chats and the content of their runs at least 1 day/,
     /A model's provider, such as OpenAI or Google, keeps its own copy by its own rules\./,
   ]) assert.match(guide, pattern);
   for (const topic of ['getting-started', 'models', 'workflows', 'studio', 'agents', 'billing']) assert.match(PLAYBOOKS[topic], /Data Retention rule/, topic);

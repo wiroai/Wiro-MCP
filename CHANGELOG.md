@@ -14,8 +14,9 @@ Notable changes to `@wiro-ai/wiro-mcp`. Releases before 2.0.0 are described on t
   - `earlier` also deletes the content of runs that finished before the change. It is off unless the user asks for it, and
     the summary says that this content cannot be brought back.
   - The summary warns when results are there for only a short time, when a wider rule already deletes the same content
-    sooner, when narrower rules keep it longer, and which records the rule deletes by their own age every night, with how
-    many go the first night.
+    sooner, when narrower rules keep it longer, and what the rule deletes by its own age, from before the change too:
+    older messages in chats with agents, Studio and the Workflow Agent soon after it is saved, with how many there are now,
+    and activity logs and a team's records every day.
 - PII Protection rules. `manage_pii_protection` makes every text model run of the whole wallet, one team member, one API
   key or one way in hide personal data from the model, whatever the run itself asks for, and removes such a rule. Any other
   model, such as one that makes pictures, gets its prompt as it was written.

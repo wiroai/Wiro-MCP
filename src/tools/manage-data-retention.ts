@@ -51,12 +51,15 @@ const SHORT_KEEP_SECONDS = 300;
 /** At most this many rules are named in one warning. */
 const NAMED_RULES = 5;
 
-const GOES_NOTE = 'What goes: the prompt, the settings and the files a run was given, its answer and its output files, and the '
-  + 'files that were given to an agent or that it sent in its chat. Files that were uploaded and used in a run go too, also from '
-  + 'Uploaded Files: with the last run that used them, at the earliest 15 minutes after it.';
+const GOES_NOTE = 'What goes: the prompt, the settings and the files a run was given, its answer and its output files. Files that '
+  + 'were uploaded and used in a run go too, also from Uploaded Files: with the last run that used them, at the earliest 15 '
+  + 'minutes after it.';
+const CHATS_NOTE = 'In a chat with an agent, Studio or the Workflow Agent each message goes by its own age, with everything before '
+  + 'it in the chat, the runs the agent started for it and the files in it, and the agent forgets it too. Newer messages stay.';
+const KEY_CHATS_NOTE = 'Messages from before January 2027 do not say which API key sent them, so this rule leaves those alone.';
 const STAYS_NOTE = 'What stays: each run with its model, time, status and price; uploaded files that no run ever used; saved '
-  + 'workflows and their files; training runs and the models they made; what was written in a chat with Studio or the Workflow '
-  + 'Agent, until that chat is deleted; and what was published.';
+  + 'workflows and their files; training runs and the models they made; an agent\'s memory and the files it keeps; and what '
+  + 'was published.';
 const appliesNote = (earlier: boolean) => `It counts for runs that start from now on${earlier ? ', and for earlier ones too' : ''}. `
   + 'Deleted content cannot be brought back, so save what a run made before its time is up.';
 const SHORTEST_NOTE = 'Every rule that applies to a run counts, and the shortest time wins.';
@@ -113,8 +116,8 @@ interface PreviewAnswer {
   replaces: RetentionRule | null | undefined;
   /** Finished runs the rule covers that still hold their content; atLeast where Wiro stopped counting. */
   runs: { count: number; atLeast?: boolean };
-  /** What the first night takes of each kind of records that go by their own age, and would not without this rule. */
-  firstNight: Partial<Record<RecordKind, string>>;
+  /** How much of what goes by its own age is already past it, and would stay without this rule. */
+  older: Partial<Record<RecordKind, string>>;
 }
 
 async function previewRule(
@@ -141,15 +144,15 @@ async function previewRule(
   return {
     replaces: isPlainObject(replaces) ? toRetentionRule(replaces) : replaces === null ? null : undefined,
     runs: { count: wholeNumber(earlier.runs), ...(earlier.capped === true ? { atLeast: true } : {}) },
-    firstNight: {
-      ...(messages > 0 ? { agents: `${amountText(messages, 'message', atLeast)} in ${amountText(wholeNumber(records.agentchats), 'chat')}` } : {}),
+    older: {
+      ...(messages > 0 ? { chats: `${amountText(messages, 'message', atLeast)} in ${amountText(wholeNumber(records.agentchats), 'chat')}` } : {}),
       ...(team > 0 ? { team: amountText(team, 'record', atLeast) } : {}),
     },
   };
 }
 
 /** What a set changes that its rule does not say by itself. */
-function setWarnings(before: RetentionRule | null, after: RetentionRule, { runs, firstNight }: PreviewAnswer, earlier: boolean, list: RetentionList): string[] {
+function setWarnings(before: RetentionRule | null, after: RetentionRule, { runs, older }: PreviewAnswer, earlier: boolean, list: RetentionList): string[] {
   const { workspace: { kind }, agentKeepSeconds } = list;
   const real = realKeepSeconds(after, agentKeepSeconds);
   const warnings: string[] = [];
@@ -176,14 +179,17 @@ function setWarnings(before: RetentionRule | null, after: RetentionRule, { runs,
     warnings.push(`A result is there for only ${real === 0 ? RIGHT_AWAY : keepWords(real)} after its run ended. What nobody saved by `
       + 'then is gone, and making it again is a new charge.');
   }
-  // Records go by their own age, so those from before the rule go as well, also without `earlier`. What the rule it
-  // replaces or a wider one deletes by that age already is nothing new.
-  const already = [...(before ? [before] : []), ...wider].flatMap(rule => recordsOf(rule, kind));
-  for (const { kind: records, what, days } of recordsOf(after, kind)) {
-    if (already.some(other => other.kind === records && other.days <= days)) continue;
-    const first = firstNight[records] ? `: ${firstNight[records]} the first night` : '';
-    warnings.push(`Every night the rule also deletes ${what} from more than ${days} days ago, from before this change too${first}. That `
-      + 'cannot be undone.');
+  // Chats and records go by their own age, so those from before the rule go as well, also without `earlier`. What the
+  // rule it replaces or a wider one deletes by that age already is nothing new.
+  const already = [...(before ? [before] : []), ...wider].flatMap(rule => recordsOf(rule, agentKeepSeconds, kind));
+  for (const { kind: records, what, keepSeconds } of recordsOf(after, agentKeepSeconds, kind)) {
+    if (already.some(other => other.kind === records && other.keepSeconds <= keepSeconds)) continue;
+    const counted = older[records];
+    warnings.push(records === 'chats'
+      ? `Soon after this change the rule also deletes what is older than ${keepWords(keepSeconds)} in ${what}, from before this `
+        + `change too${counted ? `: ${counted} now` : ''}. That cannot be undone.`
+      : `Every day the rule also deletes ${what} from more than ${keepWords(keepSeconds)} ago, from before this change too`
+        + `${counted ? `: ${counted} the first day` : ''}. That cannot be undone.`);
   }
   return warnings;
 }
@@ -194,12 +200,13 @@ function setNotes(
   before: RetentionRule | null,
   after: RetentionRule,
   earlier: boolean,
-  agentKeepSeconds: number,
+  { agentKeepSeconds, workspace }: RetentionList,
 ): { summary: string[]; saved: string[] } {
   const oneSurface = target.scope === 'surface';
   const own = target.scope === 'account' || target.thisConnection ? ['It covers runs through this connection too.'] : [];
   const applies = appliesNote(earlier);
-  const notes = [GOES_NOTE, STAYS_NOTE, applies];
+  const chats = recordsOf(after, agentKeepSeconds, workspace.kind).some(({ kind }) => kind === 'chats');
+  const notes = [GOES_NOTE, ...(chats ? [CHATS_NOTE] : []), ...(chats && target.scope === 'project' ? [KEY_CHATS_NOTE] : []), STAYS_NOTE, applies];
   if (before && after.keepSeconds > before.keepSeconds) {
     notes.push('Runs that already ended and still wait for their time follow the longer time too.');
   } else if (before && !earlier) {
@@ -207,7 +214,7 @@ function setNotes(
   }
   // A rule of theirs says it itself (retentionWords).
   if (!oneSurface && !onlyAgentRuns(target) && after.keepSeconds < agentKeepSeconds) {
-    notes.push(`Agents, Studio and the Workflow Agent keep the content of their runs at least ${keepWords(agentKeepSeconds)}, so that they can finish their work.`);
+    notes.push(`Agents, Studio and the Workflow Agent keep their chats and the content of their runs at least ${keepWords(agentKeepSeconds)}, because an agent answers from what was said before.`);
   }
   if (!oneSurface || target.target === 'workflow') notes.push('The steps of a workflow go together, counted from the end of the whole run.');
   notes.push(SHORTEST_NOTE, PROVIDER_NOTE, ...own);
@@ -215,7 +222,7 @@ function setNotes(
 }
 
 async function setRule(client: WiroClient, args: Args, list: RetentionList, signal: AbortSignal) {
-  const { workspace, agentKeepSeconds } = list;
+  const { workspace } = list;
   const shown = shownRule(list);
   const keepSeconds = args.keep_seconds as number;
   const earlier = args.earlier === true;
@@ -236,7 +243,7 @@ async function setRule(client: WiroClient, args: Args, list: RetentionList, sign
 
   const after: RetentionRule = { scope: target.scope, target: target.target, ...(target.targetName ? { targetName: target.targetName } : {}), keepSeconds };
   const warnings = setWarnings(before, after, preview, earlier, list);
-  const notes = setNotes(target, before, after, earlier, agentKeepSeconds);
+  const notes = setNotes(target, before, after, earlier, list);
   const runs = amountText(count, 'finished run', atLeast);
   const structured = { earlierRuns: { ...preview.runs, deleted } };
   const earlierLine = count === 0 && !atLeast
@@ -268,12 +275,12 @@ async function setRule(client: WiroClient, args: Args, list: RetentionList, sign
 }
 
 /** What a removal means for the runs, and for the records the rule decides about besides them. */
-function removal(rule: RetentionRule, workspace: ControlsWorkspace['kind']): Removal {
+function removal(rule: RetentionRule, { agentKeepSeconds, workspace }: RetentionList): Removal {
   return {
     before: 'Once it is removed, new runs keep their content as usual, and so do runs that still wait for their time, unless another rule covers them.',
     after: 'New runs keep their content as usual from now on, and so do runs that still waited for their time, unless another rule covers them.',
     notes: [
-      ...recordsOf(rule, workspace).map(({ what }) => `${capitalized(what)} stay as usual too, unless another rule covers them.`),
+      ...recordsOf(rule, agentKeepSeconds, workspace.kind).map(({ what }) => `${capitalized(what)} stay as usual too, unless another rule covers them.`),
       'Content that is deleted already cannot be brought back.',
     ],
   };
@@ -287,7 +294,8 @@ export function registerManageDataRetention(server: McpServer, client: WiroClien
       description: 'Change one Data Retention rule of the connected project\'s workspace: how long Wiro keeps what a run was '
         + 'given and what it made, counted from the end of the run, for the whole wallet (account), one team member, one API '
         + 'key (project), one way in (surface) or one agent. When the time is up, the prompt, the settings, the files, the '
-        + 'answer and the output files are deleted; the run itself stays, with its model, time, status and price. set makes '
+        + 'answer and the output files are deleted; the run itself stays, with its model, time, status and price. Chats with '
+        + 'agents, Studio and the Workflow Agent go by it too, after 1 day at the earliest. set makes '
         + 'or changes a target\'s rule, remove deletes it. Every rule that applies to a run counts and the shortest time '
         + 'wins, so a narrower rule cannot keep longer than a wider one. Only the account owner, a team admin or the '
         + 'organization\'s owner can change rules; for anyone else this changes nothing. Without `confirm: true` it returns '
@@ -302,7 +310,7 @@ export function registerManageDataRetention(server: McpServer, client: WiroClien
         ...TARGET_ARGUMENTS,
         surface: z.enum(SURFACES).optional().describe(EVERY_SURFACE),
         agent: z.string().trim().min(1).max(200).optional()
-          .describe('Scope agent: the deployed agent, by name or guid. Its runs keep their content at least 3 days, and its chats and activity log at least 30.'),
+          .describe('Scope agent: the deployed agent, by name or guid. Its chats, its runs and its activity log are kept at least 1 day.'),
         keep_seconds: z.number().int().min(0).max(MAX_KEEP_SECONDS).optional()
           .describe('With set: how long the content is kept after a run ends, in seconds. 0 is right away, about half a minute. Common times: 60, 300 (5 minutes), 3600 (1 hour), 86400 (1 day), 604800 (7 days), 2592000 (30 days), 7776000 (90 days); any other whole number works too. Use the time the user named.'),
         earlier: z.boolean().optional()
@@ -322,7 +330,7 @@ export function registerManageDataRetention(server: McpServer, client: WiroClien
       try {
         checkArguments(args);
         return await withRules('data-retention', args.action, () => readRetentionList(client, extra.signal), list => (args.action === 'remove'
-          ? removeRule(client, shownRule(list), args, list, rule => removal(rule, list.workspace.kind), extra.signal)
+          ? removeRule(client, shownRule(list), args, list, rule => removal(rule, list), extra.signal)
           : setRule(client, args, list, extra.signal)), extra.signal);
       } catch (error) {
         return errorResult(error);

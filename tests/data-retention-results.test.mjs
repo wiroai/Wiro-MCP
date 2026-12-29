@@ -336,14 +336,14 @@ test('list_studio_results marks a deleted model run and says how long the others
   const { text, lines, data } = await call({ post: async path => {
     assert.equal(path, '/Studio/Tasks');
     return { result: true, errors: [], tasks: [
-      { ...STUDIO_ROW, id: 9, parameters: {}, outputs: [], keepseconds: 259200, erasetime: ENDED + 259200 },
-      { ...STUDIO_ROW, id: 8, keepseconds: 259200, erasetime: null },
+      { ...STUDIO_ROW, id: 9, parameters: {}, outputs: [], keepseconds: 86400, erasetime: ENDED + 86400 },
+      { ...STUDIO_ROW, id: 8, keepseconds: 86400, erasetime: null },
       STUDIO_ROW,
     ] };
   } }, 'list_studio_results', {});
   assert.ok(lines.includes(`- \`google/nano-banana\` completed; ${DELETED} ($0.03) created 2026-12-20T21:29:34.000Z`), text);
-  assert.equal(lines.filter(line => line === '  - Content stays until 3 days after the run ends, by a Data Retention rule').length, 1, text);
-  assert.equal(data.runs[0].contentDeletedAt, '2026-12-23T21:29:40.000Z');
+  assert.equal(lines.filter(line => line === '  - Content stays until 1 day after the run ends, by a Data Retention rule').length, 1, text);
+  assert.equal(data.runs[0].contentDeletedAt, '2026-12-21T21:29:40.000Z');
   assert.deepEqual(data.runs[0].outputs, []);
   for (const run of data.runs.slice(1)) assert.deepEqual(Object.keys(run).filter(key => /keep|delete|retention/i.test(key)), [], 'a run whose content is there takes no new key');
 
