@@ -139,6 +139,10 @@ export interface Task {
   /** The level a task's run took PII Protection at ("ai", "client" or "live"; true on a task stored before the level
    * was kept): its turn is continued with it again. */
   piiprotection?: boolean | 'ai' | 'client' | 'live';
+  /** Set on a step of a workflow run. */
+  workflowrunid?: number | string | null;
+  /** Set on a run of a comparison made on wiro.ai. */
+  comparisonid?: number | string | null;
   /** How long the run's content is kept after it ends, in seconds, when a Data Retention rule covers it; 0 is right away. */
   keepseconds?: number | string | null;
   /** When a Data Retention rule deleted the run's content (Unix seconds): its parameters, answer and outputs are empty then. */

@@ -67,20 +67,33 @@ export function deletedRunText(deletedAt: number, what: RunKind = 'run'): string
     + `It cannot be brought back. The ${what} itself stays as it ended, with its time, status and price. ${NO_RERUN}`;
 }
 
+/** What says that a task is part of more: a workflow run's step, or a run of a comparison made on wiro.ai. */
+interface PartOf {
+  workflowrunid?: unknown;
+  comparisonid?: unknown;
+}
+
+/** The end a run's time counts from. The steps of a workflow go together, and so do the runs of a comparison. */
+export function runEndText(ended: boolean, task: PartOf = {}): string {
+  if (task.workflowrunid) return 'after the whole workflow run ends';
+  if (task.comparisonid) return 'after the last run of its comparison ends';
+  return ended ? 'after the run ended' : 'after the run ends';
+}
+
 /** When a run's content goes, as a phrase: "5 minutes after the run ended", or "right away, about half a minute after ...". */
-export function goesText(keepSeconds: number, when: 'after the run ended' | 'after the run ends' | 'after a run ends'): string {
+export function goesText(keepSeconds: number, when: string): string {
   return keepSeconds === 0 ? `right away, ${RIGHT_AWAY} ${when}` : `${keepWords(keepSeconds)} ${when}`;
 }
 
 /** The end of a listed run's content, as a phrase: "5 minutes after the run ends". */
-export function staysUntilText(keepSeconds: number): string {
-  return `${keepSeconds === 0 ? RIGHT_AWAY : keepWords(keepSeconds)} after the run ends`;
+export function staysUntilText(keepSeconds: number, task?: PartOf): string {
+  return `${keepSeconds === 0 ? RIGHT_AWAY : keepWords(keepSeconds)} ${runEndText(false, task)}`;
 }
 
 /** A run whose content is there for a limited time: how long, and to save it before. */
-export function keptRunText(keepSeconds: number, ended: boolean, what: RunKind = 'run'): string {
+export function keptRunText(keepSeconds: number, ended: boolean, what: RunKind = 'run', task?: PartOf): string {
   const opening = `A Data Retention rule of this workspace covers this ${what}: its ${what === 'run' ? 'answer' : 'outputs'} and its files are deleted `
-    + `${goesText(keepSeconds, ended ? 'after the run ended' : 'after the run ends')}.`;
+    + `${goesText(keepSeconds, runEndText(ended, task))}.`;
   if (!ended) return `${opening} Collect the result before that and save its files, since a later read finds nothing in it.`;
   return `${opening} Save what the user needs ${keepSeconds < DAY ? 'now' : 'before that'}: the links stop working then.`;
 }
@@ -102,7 +115,7 @@ export interface ResultRetention extends RunRetention {
  * nothing in it to save, such as a failed run.
  */
 export function resultRetention(
-  task: { keepseconds?: unknown; erasetime?: unknown; outputs?: unknown[] | null; debugoutput?: string | null },
+  task: PartOf & { keepseconds?: unknown; erasetime?: unknown; outputs?: unknown[] | null; debugoutput?: string | null },
   ended: boolean,
 ): ResultRetention | undefined {
   const retention = runRetention(task);
@@ -112,7 +125,7 @@ export function resultRetention(
   const waits = ended && retention.keepSeconds < TOOL_TURN_SECONDS && endedWithToolCalls(task.outputs ?? []);
   return {
     ...retention,
-    note: keptRunText(retention.keepSeconds, ended)
+    note: keptRunText(retention.keepSeconds, ended, 'run', task)
       + (waits ? ' This turn ended with tool calls, so Wiro first waits for the next turn, which takes their results, for an hour at most.' : ''),
   };
 }

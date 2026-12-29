@@ -437,7 +437,7 @@ export function formatTaskList(
       anyDeleted = true;
     } else {
       if (retention?.keepSeconds !== undefined) {
-        lines.push(`- **Content stays until:** ${staysUntilText(retention.keepSeconds)}, by a Data Retention rule`);
+        lines.push(`- **Content stays until:** ${staysUntilText(retention.keepSeconds, task)}, by a Data Retention rule`);
       }
       lines.push(`- **Details:** call \`get_task\` with \`taskid: "${task.id}"\``);
     }

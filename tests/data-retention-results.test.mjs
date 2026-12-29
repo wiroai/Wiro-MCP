@@ -140,6 +140,20 @@ test('while the content is there, the result says how long it stays, beside the 
   assert.equal(Object.hasOwn(toStructuredTaskResult(failed), 'dataRetention'), false);
 });
 
+test('a workflow\'s step and a run of a comparison name the end their time counts from', async () => {
+  const step = kept(300, { workflowrunid: '77' });
+  const compared = kept(0, { comparisonid: 5 });
+  assert.match(formatTaskResult(step), /its files are deleted 5 minutes after the whole workflow run ends\. Save what the user needs now/);
+  assert.match(formatTaskResult(compared), /its files are deleted right away, about half a minute after the last run of its comparison ends\. Save/);
+  assert.match(toStructuredTaskResult(step).dataRetention.note, /5 minutes after the whole workflow run ends\./);
+  const listed = await call({ listTasks: async () => ({ result: true, errors: [], total: '2', tasklist: [step, compared] }) }, 'list_tasks', {});
+  assert.deepEqual(listed.lines.filter(line => line.startsWith('- **Content stays until:**')), [
+    '- **Content stays until:** 5 minutes after the whole workflow run ends, by a Data Retention rule',
+    '- **Content stays until:** about half a minute after the last run of its comparison ends, by a Data Retention rule',
+  ]);
+  assert.equal(formatTaskResult(kept(300, { workflowrunid: null, comparisonid: null })), formatTaskResult(kept(300)));
+});
+
 test('a turn that ended with tool calls says how long Wiro waits for the next turn', () => {
   const turn = keepseconds => kept(keepseconds, { outputs: [{ contenttype: 'raw', content: {
     prompt: 'What is the weather?', raw: '', thinking: [], answer: [], finishreason: 'tool_calls',
