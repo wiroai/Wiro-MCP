@@ -974,12 +974,12 @@ test('manage_spend_limit passes Wiro\'s refusals on, says when the outcome is un
   const limited = fakeClient({
     '/SpendLimit/List': limitList([]),
     '/SpendLimit/Preview': body => limitPreview(null, 0)(body),
-    '/SpendLimit/Set': { result: false, errors: [{ code: 0, message: 'Too many changes to Spend Limits and Model Access in the last hour. Try again later.' }] },
+    '/SpendLimit/Set': { result: false, errors: [{ code: 0, message: 'Too many changes to Controls in the last hour. Try again later.' }] },
   });
   await withClient(limited, async client => {
     const summary = await client.callTool({ name: 'manage_spend_limit', arguments: { action: 'set', scope: 'account', amount_usd: 500 } });
     const result = await client.callTool({ name: 'manage_spend_limit', arguments: summary.structuredContent.nextAction.arguments });
-    assert.equal(textOf(result), '## Error\n\nToo many changes to Spend Limits and Model Access in the last hour. Try again later. Nothing was changed.');
+    assert.equal(textOf(result), '## Error\n\nToo many changes to Controls in the last hour. Try again later. Nothing was changed.');
   });
 });
 

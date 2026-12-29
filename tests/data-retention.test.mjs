@@ -334,6 +334,7 @@ test('a rule of more than 180 days says nothing of an agent\'s activity log, whi
   const set = days => call({ '/DataRetention/List': list([]), '/DataRetention/Preview': preview(null, 0) }, { action: 'set', scope: 'account', keep_seconds: days * DAY });
   const half = await set(180);
   assert.ok(half.lines.includes('**After:** content is deleted 180 days after a run ends; agents\' chats and activity log after 180 days; the team\'s Wiro Enterprise records after 180 days'), half.text);
+  assert.ok((await set(3650)).lines.some(line => line.startsWith('**After:** content is deleted 10 years after a run ends;')), 'the longest time Wiro takes');
   const year = await set(365);
   assert.ok(year.lines.includes('**After:** content is deleted 1 year after a run ends; agents\' chats after 365 days; the team\'s Wiro Enterprise records after 365 days'), year.text);
   assert.ok(year.data.warnings.includes('Every night the rule also deletes agents\' chats from more than 365 days ago, from before this change too. That cannot be undone.'), year.text);
@@ -529,12 +530,10 @@ test('an older Wiro API, or an answer that is no preview, changes nothing and po
     assert.deepEqual(odd.fake.paths(), ['/DataRetention/List', '/DataRetention/Preview']);
   }
 
-  const refused = await call({
-    '/DataRetention/List': list([]),
-    '/DataRetention/Preview': { result: false, errors: [{ code: 0, message: 'keepseconds is how long a run\'s content is kept after the run ends, in whole seconds.' }] },
-  }, args);
+  const message = 'keepseconds is how long a run\'s content is kept after the run ends, in whole seconds: 0 deletes it right away, 315360000 (10 years) is the most.';
+  const refused = await call({ '/DataRetention/List': list([]), '/DataRetention/Preview': { result: false, errors: [{ code: 0, message }] } }, args);
   assert.equal(refused.result.isError, true);
-  assert.match(refused.text, /keepseconds is how long a run's content is kept after the run ends, in whole seconds\./);
+  assert.equal(refused.text, `## Error\n\n${message} Nothing was changed.`);
 });
 
 test('a save whose answer is lost is not known, and one Wiro refuses changed nothing', async () => {
@@ -543,8 +542,8 @@ test('a save whose answer is lost is not known, and one Wiro refuses changed not
   const lost = await call({ ...routes, '/DataRetention/Set': refusal(502, 'Bad Gateway') }, summary.data.nextAction.arguments);
   assert.equal(lost.result.isError, true);
   assert.match(lost.text, /The outcome is not known: the rule may or may not have changed\. get_controls shows the rule as it is now, and repeating this same call is safe/);
-  const capped = await call({ ...routes, '/DataRetention/Set': { result: false, errors: [{ code: 0, message: 'Too many changes to the controls in the last hour. Try again later.' }] } }, summary.data.nextAction.arguments);
-  assert.equal(capped.text, '## Error\n\nToo many changes to the controls in the last hour. Try again later. Nothing was changed.');
+  const capped = await call({ ...routes, '/DataRetention/Set': { result: false, errors: [{ code: 0, message: 'Too many changes to Controls in the last hour. Try again later.' }] } }, summary.data.nextAction.arguments);
+  assert.equal(capped.text, '## Error\n\nToo many changes to Controls in the last hour. Try again later. Nothing was changed.');
 });
 
 test('a rule that is saved but not applied says so, and the same call saves it again', async () => {
@@ -583,6 +582,7 @@ test('manage_data_retention refuses arguments that do not fit together before an
       [{ action: 'remove', rule_guid: 'd-1', earlier: true }, /remove deletes the rule and takes no keep_seconds or earlier\./],
       [{ action: 'set', scope: 'account', keep_seconds: -1 }, /keep_seconds/],
       [{ action: 'set', scope: 'account', keep_seconds: 1.5 }, /keep_seconds/],
+      [{ action: 'set', scope: 'account', keep_seconds: 315_360_001 }, /keep_seconds/],
       [{ action: 'set', scope: 'group', keep_seconds: 60 }, /scope/],
       [{ action: 'update', scope: 'account', keep_seconds: 60 }, /action/],
       [{ action: 'set', scope: 'surface', keep_seconds: 60 }, /surface/],
@@ -620,6 +620,8 @@ test('the tool says when earlier runs go, and nothing here promises more than th
   for (const pattern of [
     /Files that were uploaded and used in a run go too, also from Uploaded Files/,
     /uploaded files that no run ever used/,
+    /Any other whole number of seconds up to 315360000 \(ten years\) works too/,
+    /An LLM turn that ended with tool calls waits for the turn that answers them, an hour at most, and the turns before it wait with it\./,
     /`earlier` true also deletes the content of finished runs it covers, each once its time is up\. Set it only when the user asked for earlier runs too/,
     /Agents, Studio and the Workflow Agent keep the content of their runs at least 3 days/,
     /A model's provider, such as OpenAI or Google, keeps its own copy by its own rules\./,

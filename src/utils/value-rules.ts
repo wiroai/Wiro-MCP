@@ -23,7 +23,7 @@ const DAY = 86_400;
 
 // ----------------------------------------------------------- Data Retention
 
-/** The longest time a rule is sent with: ten years. Wiro says so itself when its own limit is lower. */
+/** The longest time Wiro takes in a rule: ten years. */
 export const MAX_KEEP_SECONDS = 3_650 * DAY;
 
 /** How long agents, Studio and the Workflow Agent keep their content at least, where the list does not say it. */

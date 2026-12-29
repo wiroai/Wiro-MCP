@@ -204,9 +204,9 @@ test('a connection that may not change rules, or an older Wiro API, changes noth
   assert.equal(older.text, '## Error\n\nThis change cannot be previewed right now, so it was not made and nothing was changed. It can be made on the PII Protection page of the Wiro dashboard: https://wiro.ai/panel/controls/pii-protection.');
 
   const summary = await call({ '/PiiProtection/List': list([]) }, args);
-  const refused = await call({ '/PiiProtection/List': list([]), '/PiiProtection/Set': { result: false, errors: [{ code: 0, message: 'You do not have permission for this operation.' }] } }, summary.data.nextAction.arguments);
+  const refused = await call({ '/PiiProtection/List': list([]), '/PiiProtection/Set': { result: false, errors: [{ code: 0, message: 'Only a team admin or the organization owner can change this rule.' }] } }, summary.data.nextAction.arguments);
   assert.equal(refused.result.isError, true);
-  assert.match(refused.text, /You do not have permission for this operation\./);
+  assert.equal(refused.text, '## Error\n\nOnly a team admin or the organization owner can change this rule. Nothing was changed.');
   const lost = await call({ '/PiiProtection/List': list([]), '/PiiProtection/Set': refusal(502, 'Bad Gateway') }, summary.data.nextAction.arguments);
   assert.match(lost.text, /The outcome is not known: the rule may or may not have changed\./);
 });
