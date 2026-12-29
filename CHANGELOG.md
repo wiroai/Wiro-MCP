@@ -3,6 +3,19 @@
 Notable changes to `@wiro-ai/wiro-mcp`. Releases before 2.0.0 are described on the
 [GitHub Releases](https://github.com/wiroai/Wiro-MCP/releases) page.
 
+## 2.15.0 (unreleased)
+
+### Added
+
+- `manage_pii_protection` takes a `level` for a rule: `ai` (the default), `client` or `live`, the same levels a run can ask
+  for. At `client` and `live` the person's own browser keeps the values, so these two count on wiro.ai only: they are for the
+  whole wallet, a team member or the `web` surface, and a run from anywhere else goes at `ai` under such a rule. A set without
+  a level never lowers a rule that is there.
+
+### Changed
+
+- The warning that the whole wallet's rule already covers a narrower one's runs comes only when its level is as high.
+
 ## 2.14.0 (2026-12-29)
 
 ### Added

@@ -123,7 +123,7 @@ test('a set shows what the rule does and what it leaves alone, and the confirm s
     '**Before:** no rule, so a run hides personal data only when its own request asks for it',
     `**After:** ${WORDS}`,
     '- Names, email addresses, phone numbers, ID and card numbers and addresses reach the model as placeholders such as [PERSON_1]. Wiro keeps the values, so the answer comes back with them.',
-    '- It counts for text model runs that start from now on. A run that asks for "off" or for nothing runs at level ai; one that asks for "client" or "live" keeps that level.',
+    '- It counts for text model runs that start from now on. A run that asks for a lower level, or for nothing, runs at the rule\'s level; one that asks for a higher level keeps it.',
     '- It covers text models (LLMs) only: any other model, such as one that makes pictures, video or sound, gets its prompt as it was written. It does not cover deployed agents, Studio, the Workflow Agent or workflows; a deployed agent has a PII Protection setting of its own. Files are not checked.',
     '- It covers runs through this connection too.',
     'Nothing has changed yet. Show this to the user and wait for a clear yes.',
@@ -133,7 +133,7 @@ test('a set shows what the rule does and what it leaves alone, and the confirm s
   assert.deepEqual(summary.fake.paths(), ['/PiiProtection/List']);
   const { summary_id: summaryId, ...next } = summary.data.nextAction.arguments;
   assert.match(summaryId, /^[0-9a-f]{32}$/);
-  assert.deepEqual(next, { action: 'set', scope: 'account', confirm: true, updated_at: 0 });
+  assert.deepEqual(next, { action: 'set', scope: 'account', level: 'ai', confirm: true, updated_at: 0 });
 
   const done = await call(routes, summary.data.nextAction.arguments);
   assert.equal(done.data.outcome, 'saved', done.text);
@@ -168,6 +168,65 @@ test('a rule for one member or key names it, and one that changes nothing says s
   const same = await call({ '/PiiProtection/List': list([ACCOUNT]) }, { action: 'set', scope: 'account' });
   assert.equal(same.data.outcome, 'unchanged');
   assert.equal(same.text, `## Nothing to change\n\nThe rule for the whole team already reads: ${WORDS}. Nothing was changed.`);
+});
+
+test('a rule at a browser level says where it counts, and a change of level shows both', async () => {
+  const higher = level => `every text model run hides personal data from the model, at level ${level} or higher on wiro.ai, and at level ai or higher from anywhere else`;
+  const routes = { '/PiiProtection/List': list([ACCOUNT]), '/PiiProtection/Set': saved };
+  const summary = await call(routes, { action: 'set', scope: 'account', level: 'client' });
+  for (const line of [
+    `**Before:** ${WORDS}`,
+    `**After:** ${higher('client')}`,
+    '- Names, email addresses, phone numbers, ID and card numbers and addresses reach the model as placeholders such as [PERSON_1]. On wiro.ai the values stay in the browser they were typed in: Wiro keeps none, and the answers show them in that browser only. A run from anywhere else goes at level ai, and Wiro keeps its values.',
+  ]) assert.ok(summary.lines.includes(line), `missing line: ${line}\n\n${summary.text}`);
+  assert.equal(summary.data.nextAction.arguments.level, 'client');
+  const done = await call(routes, summary.data.nextAction.arguments);
+  assert.equal(done.data.outcome, 'saved', done.text);
+  assert.deepEqual(done.fake.bodyOf('/PiiProtection/Set'), { scope: 'account', target: '', level: 'client' });
+
+  // A yes for one level is none for another.
+  const other = await call(routes, { ...summary.data.nextAction.arguments, level: 'live' });
+  assert.equal(other.data.outcome, 'preview');
+  assert.ok(other.lines.includes(`**After:** ${higher('live')}`), other.text);
+  assert.match(other.text, /only while the page is open: after a reload the answers show the placeholders\./);
+
+  // A rule of the site itself has no other place to speak of.
+  const web = await call({ '/PiiProtection/List': list([]) }, { action: 'set', scope: 'surface', surface: 'web', level: 'live' });
+  assert.ok(web.lines.includes('**After:** every text model run hides personal data from the model, at level live or higher'), web.text);
+});
+
+test('a set without a level never lowers the rule that is there', async () => {
+  const strict = row({ guid: 'p-acc', level: 'live' });
+  const left = await call({ '/PiiProtection/List': list([strict]) }, { action: 'set', scope: 'account' });
+  assert.equal(left.data.outcome, 'unchanged', left.text);
+  const lower = await call({ '/PiiProtection/List': list([strict]) }, { action: 'set', scope: 'account', level: 'ai' });
+  assert.equal(lower.data.outcome, 'preview', lower.text);
+  assert.ok(lower.lines.includes(`**After:** ${WORDS}`), lower.text);
+});
+
+test('client and live are refused where no browser keeps the values', async () => {
+  for (const [args, rules] of [
+    [{ scope: 'surface', surface: 'mcp' }, []],
+    [{ scope: 'project', project: 'Production' }, []],
+    [{ rule_guid: 'p-mcp' }, [MCP_RULE]],
+  ]) {
+    const refused = await call({ '/PiiProtection/List': list(rules), '/Project/List': PROJECTS }, { action: 'set', level: 'client', ...args });
+    assert.equal(refused.result.isError, true, refused.text);
+    assert.match(refused.text, /At level client the person's own browser keeps the values, so it is for scope account, scope member or surface web\./);
+    assert.equal(refused.fake.paths().includes('/PiiProtection/Set'), false);
+  }
+});
+
+test('the whole wallet\'s rule makes a narrower one idle only when its level is as high', async () => {
+  const warned = async (walletLevel, level) => (await call(
+    { '/PiiProtection/List': list([row({ guid: 'p-acc', level: walletLevel })]), '/Team/Member/List': MEMBERS },
+    { action: 'set', scope: 'member', member: 'jane@acme.test', level },
+  )).data.warnings.length;
+  assert.equal(await warned('ai', 'ai'), 1);
+  assert.equal(await warned('client', 'ai'), 1);
+  assert.equal(await warned('ai', 'client'), 0);
+  assert.equal(await warned('client', 'live'), 0);
+  assert.equal(await warned('live', 'client'), 1);
 });
 
 test('a removal says what is left, then removes by guid', async () => {
@@ -211,13 +270,14 @@ test('a connection that may not change rules, or an older Wiro API, changes noth
   assert.match(lost.text, /The outcome is not known: the rule may or may not have changed\./);
 });
 
-test('manage_pii_protection takes no agent, no level and no way in that a rule cannot cover', async () => {
+test('manage_pii_protection takes no agent, no level Wiro does not have and no way in that a rule cannot cover', async () => {
   const fake = fakeClient({});
   await withClient(fake, async client => {
     for (const [args, expected] of [
       [{ action: 'set' }, /Name the rule: scope with its target \(member, project or surface\), or rule_guid from get_controls\./],
       [{ action: 'set', scope: 'agent', agent: 'Sales Bot' }, /scope|agent/],
-      [{ action: 'set', scope: 'account', level: 'client' }, /`level`.*A rule has one level, ai, so there is none to give/],
+      [{ action: 'set', scope: 'account', level: 'off' }, /level/],
+      [{ action: 'remove', scope: 'account', level: 'client' }, /remove deletes the rule and takes no level\./],
       [{ action: 'set', scope: 'surface', surface: 'studio' }, /surface/],
       [{ action: 'set', scope: 'surface', surface: 'workflow' }, /surface/],
       [{ action: 'set', scope: 'surface' }, /surface/],

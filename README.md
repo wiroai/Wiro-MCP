@@ -437,8 +437,10 @@ activity logs of deployed agents, never sooner than after 1 day, and in a team w
 apps keep for its admins, never sooner than after 7 days.
 
 A PII Protection rule makes every text model run it covers hide personal data from the model,
-as `pii_protection` `"ai"` does, whatever the run itself asks for: the runs of the whole
-wallet, one team member, one API key or one way in. Any other model, such as one that makes
+at the rule's level or higher, whatever the run itself asks for: the runs of the whole
+wallet, one team member, one API key or one way in. The level is `ai`, `client` or `live`; the
+last two keep the values in the person's own browser, so they count on wiro.ai only, and a
+run from anywhere else goes at `ai` under such a rule. Any other model, such as one that makes
 pictures, video or sound, gets its prompt as it was written. A rule does not cover agents,
 Studio, the Workflow Agent or workflows; a deployed agent has a PII Protection setting of its
 own.
@@ -450,7 +452,7 @@ own.
 | `manage_spend_limit` | Set, raise, lower or remove a monthly or daily spend limit, or change only its alert, and make, change or delete a team's department with the monthly budget its people share, after your confirmation |
 | `manage_model_access` | Update, replace or remove a Model Access rule, after your confirmation |
 | `manage_data_retention` | Set or remove a Data Retention rule, after your confirmation: the summary says what goes, what stays and how many earlier runs the rule covers |
-| `manage_pii_protection` | Set or remove a PII Protection rule, after your confirmation |
+| `manage_pii_protection` | Set, change or remove a PII Protection rule and its level, after your confirmation |
 
 Only the account owner, a team admin or the organization's owner can change them; other
 team members can read them. Calls act as the person who created the connected project, so

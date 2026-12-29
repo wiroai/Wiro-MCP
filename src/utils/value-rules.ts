@@ -173,9 +173,27 @@ export const PII_RULE_SCOPES = ['account', 'member', 'project', 'surface'] as co
 /** The ways in a PII Protection rule can name: those people and their programs start runs through. */
 export const PII_RULE_SURFACES = ['web', 'api', 'mcp', 'llm-gateway', 'extension', 'apps'] as const satisfies readonly Surface[];
 
+/**
+ * The levels a rule can ask for, from the lowest up. At client and live the person's own browser keeps the values, so they
+ * count on wiro.ai (surface web) only: under such a rule a run from anywhere else goes at ai.
+ */
+export const PII_RULE_LEVELS = ['ai', 'client', 'live'] as const;
+export type PiiRuleLevel = (typeof PII_RULE_LEVELS)[number];
+
 export interface PiiRule extends RuleBase {
-  /** The lowest level a covered run takes. "ai" is the only one Wiro has today. */
+  /** The lowest level a covered run takes. */
   level: string;
+}
+
+/** Whether a rule for this target can ask for client or live: it covers runs people start on wiro.ai. */
+export function coversSite({ scope, target }: Pick<RuleBase, 'scope' | 'target'>): boolean {
+  return scope === 'account' || scope === 'member' || (scope === 'surface' && target === 'web');
+}
+
+/** Whether the first level hides at least as much as the second. A level this version does not know hides the most. */
+export function atLeastLevel(level: string, other: string): boolean {
+  const rank = (value: string) => (PII_RULE_LEVELS as readonly string[]).indexOf(value);
+  return rank(level) === -1 || (rank(other) !== -1 && rank(level) >= rank(other));
 }
 
 /** A rule row of PiiProtection/List or /Set, rebuilt from an allowlist. */
@@ -190,13 +208,15 @@ export async function readPiiList(client: WiroClient, signal?: AbortSignal): Pro
 }
 
 /** A PII Protection rule in plain words. */
-export function piiRuleWords(rule: Pick<PiiRule, 'level'>): string {
-  return `every text model run hides personal data from the model, at level ${rule.level} or higher`;
+export function piiRuleWords(rule: Pick<PiiRule, 'level' | 'scope'>): string {
+  const words = `every text model run hides personal data from the model, at level ${rule.level} or higher`;
+  if (rule.level === 'ai' || rule.scope === 'surface') return words;
+  return `${words} on wiro.ai, and at level ai or higher from anywhere else`;
 }
 
 export const piiRuleViewSchema = z.object({
   ...ruleBaseShape,
-  level: z.string().describe('The lowest PII Protection level a covered text model run takes: ai.'),
+  level: z.string().describe('The lowest PII Protection level a covered text model run takes: ai, client or live. client and live count on wiro.ai only; from anywhere else such a run goes at ai.'),
 }).loose();
 
 export function piiRuleView(rule: PiiRule, caller: Caller | undefined): z.infer<typeof piiRuleViewSchema> {
