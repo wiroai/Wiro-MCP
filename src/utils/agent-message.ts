@@ -94,10 +94,12 @@ export const agentMessageSchema = z.object({
     .describe('Set on Wiro\'s own listing of the approval cards such a reply could answer: how many it lists. Nothing ran '
       + 'yet; a later yes (or "yes N") the user agreed to allows one once.'),
   attachments: z.array(z.object({
-    url: z.string(),
+    // A client that listed 2.13.0 or earlier refuses the whole answer for a null url or one more key here, so an empty
+    // url is what marks a deleted file.
+    url: z.string().describe('The file\'s address. Empty when the file was deleted: name says which file it was.'),
     name: z.string().optional(),
     type: z.string().optional(),
-  })),
+  }).loose()),
   model: z.string().optional(),
   aiUsageUsd: z.number().nullable().optional()
     .describe('What the turn\'s AI usage cost, in USD, once it is recorded. A deployed agent pays it from its plan\'s included usage first, then from the Wiro balance of its workspace.'),
@@ -246,9 +248,9 @@ function attachments(value: unknown): AgentMessage['attachments'] {
   if (!Array.isArray(value)) return [];
   return value
     .filter(isPlainObject)
-    .filter(item => typeof item.url === 'string')
+    .filter(item => item.deleted === true || asString(item.url))
     .map(item => ({
-      url: item.url as string,
+      url: asString(item.url) ?? '',
       ...(typeof item.name === 'string' ? { name: item.name } : {}),
       ...(typeof item.type === 'string' ? { type: item.type } : {}),
     }));
@@ -375,6 +377,12 @@ export function replyLabel(message: Pick<AgentMessage, 'kind' | 'listedSetupChan
   return message.listedSetupChanges ? SETUP_LISTING_LABEL : SETUP_RESULT_LABEL;
 }
 
+/** The files sent with a message that were deleted since, as one line; undefined when none was. */
+export function deletedFilesLine(message: AgentMessage): string | undefined {
+  const names = message.attachments.filter(file => !file.url).map(file => quotedSpan(file.name ?? ''));
+  return names.length > 0 ? `**Attached files deleted since:** ${names.join(', ')}` : undefined;
+}
+
 /** Markdown block for one message, for clients that show only text. */
 export function formatAgentMessage(message: AgentMessage, heading = 'Reply'): string {
   const lines: string[] = [];
@@ -383,6 +391,8 @@ export function formatAgentMessage(message: AgentMessage, heading = 'Reply'): st
   if (message.toolsUsed.length > 0) {
     lines.push(`**Tools used:** ${message.toolsUsed.map(tool => quotedSpan(tool.name)).join(', ')}`);
   }
+  const deletedFiles = deletedFilesLine(message);
+  if (deletedFiles) lines.push(deletedFiles);
   if (message.reply) {
     lines.push('', `### ${heading}`, '', ...quotedBlock(replyLabel(message), message.reply));
   }

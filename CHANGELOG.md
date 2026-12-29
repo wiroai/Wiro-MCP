@@ -33,6 +33,9 @@ Notable changes to `@wiro-ai/wiro-mcp`. Releases before 2.0.0 are described on t
   task tools also give it as `dataRetention` in the structured result. A turn that ended with tool calls also says how
   long Wiro waits for the next one. A run that no rule covers reads as before.
 - `upload_file` says that under such a rule an uploaded file is deleted with the last run that used it.
+- A file that was sent with a chat message and deleted since, such as by a Data Retention rule, is still named with the
+  message. `send_agent_message`, `get_agent_message`, `cancel_agent_message` and `get_agent_conversation` give it with an
+  empty `url`, which a client that listed an earlier version takes too. Before, such a file was left out.
 - The objects a workflow run and the rows of `list_workflow_runs` come in take keys a later version adds.
 
 ## 2.13.0 (2026-12-28)
