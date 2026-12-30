@@ -3,6 +3,37 @@
 Notable changes to `@wiro-ai/wiro-mcp`. Releases before 2.0.0 are described on the
 [GitHub Releases](https://github.com/wiroai/Wiro-MCP/releases) page.
 
+## 2.16.0 (2026-12-30)
+
+### Added
+
+- Data Storage rules. `manage_data_storage` shows the rules and the connected storages, sets where Wiro stores files, and
+  which storage of the user's own gets a copy of them, for the whole wallet, one team member, one API key, one way in or
+  one agent, and removes such a rule.
+  - Files are stored on the Wiro CDN (Paris, France), as without a rule, or in Istanbul (Türkiye). A connected storage, an
+    S3 bucket or an SFTP server, gets a copy of every file or only of the files that are made. A `set` keeps what it leaves
+    out as the rule has it.
+  - The change summary says where the files will be stored, which storage gets a copy and of what, that the rule counts for
+    files stored from then on and, for Istanbul, that their links begin with `https://api.wiro.ai`. `confirm: true` saves
+    exactly that.
+  - The summary warns when a wider rule does the same already or stores the files in Istanbul anyway, and when the storage
+    takes no files at the moment.
+  - A person connects, changes, tries and disconnects a storage on wiro.ai, under Controls, Data Storage. No tool does, and
+    none takes an access key, a password or a private key: the texts tell the assistant to refuse one that is offered in
+    the chat, and to say why.
+- `get_controls` lists the Data Storage rules in `dataStorageRules` and the connected storages in `storages`: the name, the
+  kind, whether it takes files, since when and why it takes none, how many files wait for their copy, and how many were given
+  up and why. When they cannot be read, one line says so and the rest of the answer stands.
+- The `controls` playbook explains the rules and has recipes for them.
+
+### Changed
+
+- `manage_data_retention`, `get_controls` and the `controls` playbook say that Data Retention deletes files from Wiro's
+  servers and CDN, and that a copy in a storage of the user's own stays there until they delete it.
+- `get_account` names all five kinds of controls.
+- The `models` playbook says that the link to a result can begin with `https://api.wiro.ai` as well as with
+  `https://cdn1.wiro.ai`. The tools pass on both as they came.
+
 ## 2.15.0 (2026-12-29)
 
 ### Added

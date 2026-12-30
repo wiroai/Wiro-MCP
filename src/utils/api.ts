@@ -96,6 +96,9 @@ export const DATA_RETENTION_URL = 'https://wiro.ai/panel/controls/data-retention
 /** The PII Protection page of the Wiro dashboard. */
 export const PII_PROTECTION_URL = 'https://wiro.ai/panel/controls/pii-protection';
 
+/** The Data Storage page of the Wiro dashboard. */
+export const DATA_STORAGE_URL = 'https://wiro.ai/panel/controls/data-storage';
+
 /** Wiro's code for a spend limit that refused work: the wallet's, a team member's, a department's, an API key's, a surface's or an agent's. */
 export const SPEND_LIMIT_CODE = 93;
 

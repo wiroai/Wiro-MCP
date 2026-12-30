@@ -237,7 +237,7 @@ function transactionLines(transactions: z.infer<typeof transactionsSchema>): str
   return lines;
 }
 
-// The same people change all four kinds, so what Wiro says of the spend limits holds for each.
+// The same people change all five kinds, so what Wiro says of the spend limits holds for each.
 const CONTROLS_RULES = `${listText(Object.values(CONTROLS_PAGES).map(page => page.name))} rules`;
 const CONTROLS_ADDRESSES = listText(Object.values(CONTROLS_PAGES).map(page => page.url));
 
@@ -264,8 +264,8 @@ function controlsLine(
   }
   if (canManage === true) {
     return controlsLoaded
-      ? 'This connection can change them with manage_spend_limit, manage_model_access, manage_data_retention and manage_pii_protection, '
-        + 'after a change summary; get_controls shows the rules and what each limit used.'
+      ? 'This connection can change them with manage_spend_limit, manage_model_access, manage_data_retention, manage_pii_protection '
+        + 'and manage_data_storage, after a change summary; get_controls shows the rules and what each limit used.'
       : `They are managed at ${CONTROLS_ADDRESSES}.`;
   }
   return controlsLoaded ? 'get_controls shows the rules and what each limit used.' : `They are managed at ${CONTROLS_ADDRESSES}.`;
@@ -396,7 +396,8 @@ export function registerGetAccount(server: McpServer, client: WiroClient, option
         if (canManage === undefined && isLimitedKeyAccess(keyAccess)) canManage = false;
         lines.push('', 'A used-up spend limit refuses new work (error code 93) even when the wallet has money, '
           + 'and a Model Access rule can block a model (error code 92). A Data Retention rule can delete the content of a run '
-          + 'some time after it ends, and a PII Protection rule can hide personal data from text models.');
+          + 'some time after it ends, a PII Protection rule can hide personal data from text models, and a Data Storage rule can '
+          + 'store files in Istanbul or copy them to a storage of your own.');
         lines.push(controlsLine(canManage, controlsKind, controlsLoaded, keyAccess, spendLimits !== undefined));
         if (workspace.role === 'member') {
           lines.push('Only a team admin can deploy an agent in this team. Starting, changing or paying for a team agent '

@@ -58,14 +58,25 @@ import {
 import { oneLine, quotedSpan } from '../utils/quoted-text.js';
 import { keepWords } from '../utils/retention.js';
 import {
+  connectedStorageLines,
+  connectedStorageSchema,
+  connectedStorageView,
+  COPIES_ARE_YOURS,
+  NO_STORAGE_RULES,
   piiRuleLine,
   piiRuleView,
   piiRuleViewSchema,
   readPiiList,
   readRetentionList,
+  readStorageList,
+  RETENTION_LEAVES_COPIES,
   retentionRuleLine,
   retentionRuleView,
   retentionRuleViewSchema,
+  SOME_STORAGE_RULES,
+  storageRuleLine,
+  storageRuleView,
+  storageRuleViewSchema,
 } from '../utils/value-rules.js';
 import { readListedWorkspace, readTeamMemberships, type ListedWorkspace, type TeamMembership } from '../utils/workspace.js';
 import { keySafeErrorText, readProjects } from '../utils/wiro-project.js';
@@ -209,10 +220,14 @@ function memberLines(members: TeamMember[], caller: Caller | undefined): string[
   return lines;
 }
 
-/** The kinds of rules that hold one value, each with the tool that changes it. */
-type ValueKind = 'data-retention' | 'pii-protection';
+/** The kinds of rules in value-rules.ts, each with the tool that changes it. */
+type ValueKind = 'data-retention' | 'pii-protection' | 'data-storage';
 
-const VALUE_TOOLS: Record<ValueKind, string> = { 'data-retention': 'manage_data_retention', 'pii-protection': 'manage_pii_protection' };
+const VALUE_TOOLS: Record<ValueKind, string> = {
+  'data-retention': 'manage_data_retention',
+  'pii-protection': 'manage_pii_protection',
+  'data-storage': 'manage_data_storage',
+};
 
 /** One of those kinds as a part of the answer. */
 interface ValueSection<V> {
@@ -222,7 +237,7 @@ interface ValueSection<V> {
   error?: string;
   /** False for a read that failed: whether Wiro has this kind is not known then. */
   known: boolean;
-  /** Empty for a Wiro API from before this kind: one line under both kinds says so. */
+  /** Empty for a Wiro API from before this kind: one line under all of them says so. */
   lines: string[];
 }
 
@@ -341,7 +356,9 @@ export function registerGetControls(server: McpServer, client: WiroClient): void
         + '(surface) or one agent. Each limit comes with what it used this period, what is held by work still running, '
         + 'what is left and when it resets (UTC). Model Access rules allow or block models, by category or one by one, '
         + 'and each comes in plain words. Data Retention rules say how long the content of runs is kept after they end, '
-        + 'and PII Protection rules make text model runs hide personal data from the model. '
+        + 'and PII Protection rules make text model runs hide personal data from the model. Data Storage rules say where '
+        + 'files are stored and which of the user\'s own connected storages gets a copy, and those storages are listed with '
+        + `their state. ${RETENTION_LEAVES_COPIES} `
         + 'Each limit and rule says who changed it last, and when, where Wiro gives it. '
         + 'The answer also says whether this connection can change them (the account '
         + 'owner, a team admin or the organization\'s owner can; other team members only read) and which surface, '
@@ -379,6 +396,10 @@ export function registerGetControls(server: McpServer, client: WiroClient): void
           .describe('How long the content of runs is kept after they end. Every rule that applies to a run counts, and the shortest time wins.'),
         piiProtectionRules: z.array(piiRuleViewSchema).optional()
           .describe('Whose text model runs always hide personal data from the model.'),
+        dataStorageRules: z.array(storageRuleViewSchema).optional()
+          .describe('Where files are stored, and which storage gets a copy. Every rule that covers a file counts: Istanbul wins over Paris, and every storage a rule names gets its copy.'),
+        storages: z.array(connectedStorageSchema).optional()
+          .describe(`The storages of their own that people of the workspace connected: S3 buckets and SFTP servers. ${COPIES_ARE_YOURS}`),
         categories: z.array(z.object({ category: z.enum(CATEGORY_KEYS), label: z.string() }))
           .describe('The model categories a rule can name.'),
         surfaces: z.array(z.object({ surface: z.enum(SURFACES), label: z.string(), description: z.string() }))
@@ -389,11 +410,13 @@ export function registerGetControls(server: McpServer, client: WiroClient): void
         modelAccessError: z.string().optional(),
         dataRetentionError: z.string().optional(),
         piiProtectionError: z.string().optional(),
+        dataStorageError: z.string().optional(),
         usageError: z.string().optional(),
         membersError: z.string().optional(),
         dashboard: dashboardSchema,
         dataRetentionUrl: z.string().optional().describe('The Data Retention page of the Wiro dashboard.'),
         piiProtectionUrl: z.string().optional().describe('The PII Protection page of the Wiro dashboard.'),
+        dataStorageUrl: z.string().optional().describe('The Data Storage page of the Wiro dashboard, where a person connects a storage.'),
         keyAccess: z.enum(['full', 'run', 'read']).optional()
           .describe('The Key Access of the connected project\'s API key when it limits the key: run, which reads these controls but cannot change them, or read, which can neither read nor change them. Absent for a Full Access key and when Wiro does not say. Only someone signed in to wiro.ai can change it.'),
       }).loose(),
@@ -407,18 +430,19 @@ export function registerGetControls(server: McpServer, client: WiroClient): void
     async ({ usage, members }, extra) => {
       try {
         const signal = extra.signal;
-        const [limitsRead, rulesRead, teamsRead, retentionRead, piiRead] = await Promise.allSettled([
+        const [limitsRead, rulesRead, teamsRead, retentionRead, piiRead, storageRead] = await Promise.allSettled([
           readLimitList(client, signal),
           readRuleList(client, signal),
           readTeamMemberships(client, signal),
           readRetentionList(client, signal),
           readPiiList(client, signal),
+          readStorageList(client, signal),
         ]);
         if (signal.aborted) throw signal.reason ?? new Error('The call was cancelled.');
         const limits: LimitList | undefined = limitsRead.status === 'fulfilled' ? limitsRead.value : undefined;
         const rules: RuleList | undefined = rulesRead.status === 'fulfilled' ? rulesRead.value : undefined;
         // The lists that could be read: each names the workspace, the caller and who may change it.
-        const lists = [limitsRead, rulesRead, retentionRead, piiRead].flatMap(read => (read.status === 'fulfilled' ? [read.value] : []));
+        const lists = [limitsRead, rulesRead, retentionRead, piiRead, storageRead].flatMap(read => (read.status === 'fulfilled' ? [read.value] : []));
         // A Read Access key may not read the lists: that is an answer, not a failure.
         const limitsRefusal = limitsRead.status === 'rejected' ? keyAccessRefusal(limitsRead.reason) : undefined;
         const rulesRefusal = rulesRead.status === 'rejected' ? keyAccessRefusal(rulesRead.reason) : undefined;
@@ -512,7 +536,8 @@ export function registerGetControls(server: McpServer, client: WiroClient): void
           line: (rule, list) => retentionRuleLine(rule, list, caller),
           none: 'No Data Retention rules: what runs were given and what they made stays as usual.',
           some: list => 'Every rule that applies to a run counts, and the shortest time wins. Agents, Studio and the Workflow Agent keep '
-            + `their chats and the content of their runs at least ${keepWords(list.agentKeepSeconds)}. Deleted content cannot be brought back; the run itself stays.`,
+            + `their chats and the content of their runs at least ${keepWords(list.agentKeepSeconds)}. Deleted content cannot be brought back; the run itself stays. `
+            + RETENTION_LEAVES_COPIES,
         });
         const pii = valueSection('pii-protection', piiRead, {
           view: rule => piiRuleView(rule, caller),
@@ -520,7 +545,14 @@ export function registerGetControls(server: McpServer, client: WiroClient): void
           none: 'No PII Protection rules: a run hides personal data only when its own request asks for it.',
           some: () => 'They do not cover deployed agents, Studio, the Workflow Agent or workflows. A deployed agent has a PII Protection setting of its own.',
         });
-        const valueKinds = [retention, pii].filter(section => section.known).map(section => section.kind);
+        const storage = valueSection('data-storage', storageRead, {
+          view: (rule, list) => storageRuleView(rule, list, caller),
+          line: (rule, list) => storageRuleLine(rule, list, caller),
+          none: NO_STORAGE_RULES,
+          some: () => SOME_STORAGE_RULES,
+        });
+        const storages = storageRead.status === 'fulfilled' ? storageRead.value : undefined;
+        const valueKinds = [retention, pii, storage].filter(section => section.known).map(section => section.kind);
 
         const lines = ['## Controls of this workspace', '', workspaceLine(workspace, team)];
         if (keyAccess) lines.push(`**Key Access:** ${keyAccessLine(keyAccess)}`);
@@ -551,8 +583,8 @@ export function registerGetControls(server: McpServer, client: WiroClient): void
         lines.push('', 'Every limit and every rule that applies to a run must allow it, so a narrower one cannot open what a '
           + 'wider one blocks. Periods are in UTC.');
         lines.push(`Categories a rule can name: ${CATEGORY_KEYS.map(key => `\`${key}\` (${labels[key]})`).join(', ')}.`);
-        lines.push(...retention.lines, ...pii.lines);
-        const unshown = [retention, pii].filter(section => section.lines.length === 0).map(section => CONTROLS_PAGES[section.kind].name);
+        lines.push(...retention.lines, ...pii.lines, ...storage.lines, ...(storages?.storages.length ? connectedStorageLines(storages) : []));
+        const unshown = [retention, pii, storage].filter(section => section.lines.length === 0).map(section => CONTROLS_PAGES[section.kind].name);
         if (unshown.length > 0) lines.push('', cannotShow(unshown));
 
         if (usageView) lines.push(...usageLines(usageView, workspace.kind));
@@ -589,6 +621,8 @@ export function registerGetControls(server: McpServer, client: WiroClient): void
             ...(modelAccessRules ? { modelAccessRules } : {}),
             ...(retention.rules ? { dataRetentionRules: retention.rules } : {}),
             ...(pii.rules ? { piiProtectionRules: pii.rules } : {}),
+            ...(storage.rules ? { dataStorageRules: storage.rules } : {}),
+            ...(storages ? { storages: storages.storages.map(connectedStorageView) } : {}),
             categories: categoryList(labels),
             surfaces: SURFACES.map(surface => ({ surface, label: SURFACE_LABELS[surface], description: SURFACE_DESCRIPTIONS[surface] })),
             ...(usageView ? { usage: usageView } : {}),
@@ -606,11 +640,13 @@ export function registerGetControls(server: McpServer, client: WiroClient): void
             ...(modelAccessError ? { modelAccessError } : {}),
             ...(retention.error ? { dataRetentionError: retention.error } : {}),
             ...(pii.error ? { piiProtectionError: pii.error } : {}),
+            ...(storage.error ? { dataStorageError: storage.error } : {}),
             ...(usageError ? { usageError } : {}),
             ...(membersError ? { membersError } : {}),
             dashboard,
             ...(retention.known ? { dataRetentionUrl: controlsPageUrl('data-retention', workspace) } : {}),
             ...(pii.known ? { piiProtectionUrl: controlsPageUrl('pii-protection', workspace) } : {}),
+            ...(storage.known ? { dataStorageUrl: controlsPageUrl('data-storage', workspace) } : {}),
             // Only a level that limits the key: a client that listed the tools before this field refuses it, and
             // every Full Access key would meet that.
             ...(isLimitedKeyAccess(keyAccess) ? { keyAccess } : {}),

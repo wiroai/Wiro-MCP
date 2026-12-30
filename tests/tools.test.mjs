@@ -663,7 +663,7 @@ const EXPECTED_TOOLS = [
   'bind_agent_project',
   // Controls
   'get_controls', 'check_model_access', 'manage_spend_limit', 'manage_model_access', 'manage_data_retention',
-  'manage_pii_protection',
+  'manage_pii_protection', 'manage_data_storage',
 ];
 
 test('wrapTool sees every tool with its annotations and can answer in its place', async () => {
@@ -749,7 +749,7 @@ test('tool annotations follow the MCP meaning of each hint', async () => {
   const repeatable = new Set([
     'answer_agent_approval', 'apply_agent_skills', 'bind_agent_project', 'cancel_agent_message', 'cancel_task',
     'delete_agent', 'delete_agent_session', 'delete_workflow', 'disconnect_agent_connector', 'kill_task',
-    'manage_data_retention', 'manage_model_access', 'manage_pii_protection', 'manage_spend_limit',
+    'manage_data_retention', 'manage_data_storage', 'manage_model_access', 'manage_pii_protection', 'manage_spend_limit',
     'set_agent_connector_accounts', 'set_agent_connector_permissions',
   ]);
   await withClient({}, async client => {
@@ -788,6 +788,7 @@ test('tool annotations follow the MCP meaning of each hint', async () => {
     assert.deepEqual(hints('manage_model_access'), [true, true]);
     assert.deepEqual(hints('manage_data_retention'), [true, true]);
     assert.deepEqual(hints('manage_pii_protection'), [true, true]);
+    assert.deepEqual(hints('manage_data_storage'), [true, true]);
     // An approval lets an action run on an outside service, and a permission change reaches the running agent; an
     // answered card is not answered again, and the same permissions set again change nothing.
     assert.deepEqual(hints('answer_agent_approval'), [true, true]);

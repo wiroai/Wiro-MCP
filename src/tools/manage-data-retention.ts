@@ -36,6 +36,7 @@ import {
   readRetentionList,
   realKeepSeconds,
   recordsOf,
+  RETENTION_LEAVES_COPIES,
   retentionRuleView,
   retentionRuleViewSchema,
   retentionWords,
@@ -217,7 +218,7 @@ function setNotes(
     notes.push(`Agents, Studio and the Workflow Agent keep their chats and the content of their runs at least ${keepWords(agentKeepSeconds)}, because an agent answers from what was said before.`);
   }
   if (!oneSurface || target.target === 'workflow') notes.push('The steps of a workflow go together, counted from the end of the whole run.');
-  notes.push(SHORTEST_NOTE, PROVIDER_NOTE, ...own);
+  notes.push(SHORTEST_NOTE, RETENTION_LEAVES_COPIES, PROVIDER_NOTE, ...own);
   return { summary: notes, saved: [applies, ...own] };
 }
 
@@ -295,7 +296,7 @@ export function registerManageDataRetention(server: McpServer, client: WiroClien
         + 'given and what it made, counted from the end of the run, for the whole wallet (account), one team member, one API '
         + 'key (project), one way in (surface) or one agent. When the time is up, the prompt, the settings, the files, the '
         + 'answer and the output files are deleted; the run itself stays, with its model, time, status and price. Chats with '
-        + 'agents, Studio and the Workflow Agent go by it too, after 1 day at the earliest. set makes '
+        + `agents, Studio and the Workflow Agent go by it too, after 1 day at the earliest. ${RETENTION_LEAVES_COPIES} set makes `
         + 'or changes a target\'s rule, remove deletes it. Every rule that applies to a run counts and the shortest time '
         + 'wins, so a narrower rule cannot keep longer than a wider one. Only the account owner, a team admin or the '
         + 'organization\'s owner can change rules; for anyone else this changes nothing. Without `confirm: true` it returns '

@@ -2,21 +2,30 @@ import { z } from 'zod';
 import type { WiroClient } from '../client.js';
 import { asString, toNumber } from './api.js';
 import {
+  controlsPageUrl,
+  isoTime,
   listedRuleLine,
   readRulesOf,
+  rowsOf,
   ruleBaseShape,
   ruleBaseView,
+  textValue,
   toRuleBase,
+  unixValue,
+  utcText,
   type Caller,
   type ControlsWorkspace,
+  type LinkedWorkspace,
   type RuleBase,
   type RulesOf,
   type Surface,
 } from './controls.js';
+import { quotedSpan } from './quoted-text.js';
 import { goesText, keepWords } from './retention.js';
 
-// The two kinds of Controls rules that hold one value: Data Retention (how long the content of a run is kept after it
-// ends) and PII Protection (text model runs hide personal data from the model, whatever the run asks for). Here are
+// The kinds of Controls rules that say how something is done instead of what may run: Data Retention (how long the
+// content of a run is kept after it ends), PII Protection (text model runs hide personal data from the model, whatever
+// the run asks for) and Data Storage (where files are stored, and which storage of the user's own gets a copy). Here are
 // their lists and the words for a rule; what every kind of rule shares is in controls.ts.
 
 const DAY = 86_400;
@@ -225,4 +234,185 @@ export function piiRuleView(rule: PiiRule, caller: Caller | undefined): z.infer<
 
 export function piiRuleLine(rule: PiiRule, kind: ControlsWorkspace['kind'], caller: Caller | undefined): string {
   return listedRuleLine(rule, piiRuleWords(rule), kind, caller);
+}
+
+// ------------------------------------------------------------- Data Storage
+
+/** Where a rule can have files stored. paris is the Wiro CDN, where they are without a rule. */
+export const STORAGE_LOCATIONS = ['paris', 'istanbul'] as const;
+
+/** What a storage gets a copy of: every file, given or made, or only the files that are made. */
+export const STORAGE_COPIES = ['all', 'outputs'] as const;
+export type StorageCopies = (typeof STORAGE_COPIES)[number];
+
+/** Data Retention and a storage of the user's own: what each tool of the two says about the other. */
+export const RETENTION_LEAVES_COPIES = 'Data Retention deletes files from Wiro\'s servers and CDN. A copy in a storage of your own '
+  + 'stays there until you delete it.';
+export const COPIES_ARE_YOURS = 'The copies are yours. Wiro never deletes them, also when Data Retention deletes the file at Wiro.';
+
+export const NO_STORAGE_RULES = 'No Data Storage rules: files are stored on the Wiro CDN (Paris, France), and no storage of your own gets a copy.';
+export const STORAGE_RULES_ADD_UP = 'Every rule that covers a file counts: Istanbul wins over Paris, and every storage that a rule '
+  + 'names gets its copy. A narrower rule can add to a wider one, and take nothing away from it.';
+export const SOME_STORAGE_RULES = `${STORAGE_RULES_ADD_UP} A rule counts for files stored from then on.`;
+
+export interface StorageRule extends RuleBase {
+  location: string;
+  /** The connected storage that gets a copy; undefined for none. */
+  storageGuid?: string;
+  copies: StorageCopies;
+}
+
+/** A storage of the user's own that a person connected. Who may not change the rules gets no more than its name, kind and state. */
+export interface ConnectedStorage {
+  guid: string;
+  name: string;
+  kind: string;
+  failing: boolean;
+  failingSince?: number;
+  lastError?: string;
+  waiting: number;
+  givenUp: number;
+  /** Why the last file it refused could not be copied. Wiro may still be trying that one. */
+  fileError?: string;
+}
+
+export interface StorageList extends RulesOf<StorageRule> {
+  storages: ConnectedStorage[];
+}
+
+/** A rule row of DataStorage/List or /Set, rebuilt from an allowlist. */
+export function toStorageRule(row: Record<string, unknown>): StorageRule | null {
+  const base = toRuleBase(row);
+  if (!base) return null;
+  const storageGuid = textValue(row.storageguid, 64);
+  return {
+    ...base,
+    location: textValue(row.location, 20) ?? 'paris',
+    ...(storageGuid ? { storageGuid } : {}),
+    copies: row.copies === 'outputs' ? 'outputs' : 'all',
+  };
+}
+
+/** A storage row of DataStorage/List, rebuilt from an allowlist: its address and its access key stay out. */
+function toConnectedStorage(row: Record<string, unknown>): ConnectedStorage | null {
+  const guid = textValue(row.guid, 64);
+  if (!guid) return null;
+  const failingSince = unixValue(row.failingsince);
+  const lastError = textValue(row.lasterror);
+  const givenUp = Math.max(0, toNumber(row.failed) ?? 0);
+  const fileError = textValue(row.failederror);
+  return {
+    guid,
+    name: textValue(row.name) ?? guid,
+    kind: textValue(row.kind, 20) ?? '',
+    failing: row.state === 'failing',
+    ...(failingSince ? { failingSince } : {}),
+    ...(lastError ? { lastError } : {}),
+    waiting: Math.max(0, toNumber(row.waiting) ?? 0),
+    givenUp,
+    ...(fileError ? { fileError } : {}),
+  };
+}
+
+/** The workspace's Data Storage rules and its connected storages. Throws when they cannot be read. */
+export async function readStorageList(client: WiroClient, signal?: AbortSignal): Promise<StorageList> {
+  const { list, body } = await readRulesOf(client, '/DataStorage/List', toStorageRule, 'The Data Storage rules could not be read.', signal);
+  return { ...list, storages: rowsOf(body.storages).map(toConnectedStorage).filter((row): row is ConnectedStorage => row !== null) };
+}
+
+function placeText(location: string): string {
+  if (location === 'istanbul') return 'in Istanbul, Türkiye';
+  return location === 'paris' ? 'on the Wiro CDN (Paris, France)' : `at ${quotedSpan(location)}`;
+}
+
+/** A Data Storage rule in plain words. */
+export function storageRuleWords(rule: Pick<StorageRule, 'location' | 'storageGuid' | 'copies'>, storages: ConnectedStorage[]): string {
+  const stored = `files are stored ${placeText(rule.location)}`;
+  if (!rule.storageGuid) return stored;
+  const name = storages.find(({ guid }) => guid === rule.storageGuid)?.name;
+  if (!name) return `${stored}, and no copy is made: the storage the rule names (guid ${quotedSpan(rule.storageGuid)}) is not connected any more`;
+  return `${stored}, and a copy of ${rule.copies === 'all' ? 'every file, given or made,' : 'the files that are made'} goes to ${quotedSpan(name)}`;
+}
+
+export const storageRuleViewSchema = z.object({
+  ...ruleBaseShape,
+  location: z.string().describe('Where the files are stored: paris (the Wiro CDN in Paris, France, as without a rule) or istanbul (Istanbul, Türkiye).'),
+  storageGuid: z.string().optional().describe('The connected storage that gets a copy. Absent when none does.'),
+  storageName: z.string().optional(),
+  copies: z.enum(STORAGE_COPIES).optional()
+    .describe('What that storage gets a copy of: all (every file, given or made) or outputs (the files that are made). Absent without a storage.'),
+}).loose();
+
+export function storageRuleView(rule: StorageRule, { storages }: StorageList, caller: Caller | undefined): z.infer<typeof storageRuleViewSchema> {
+  const storageName = storages.find(({ guid }) => guid === rule.storageGuid)?.name;
+  return {
+    ...ruleBaseView(rule, caller),
+    location: rule.location,
+    ...(rule.storageGuid ? { storageGuid: rule.storageGuid, ...(storageName ? { storageName } : {}), copies: rule.copies } : {}),
+    summary: storageRuleWords(rule, storages),
+  };
+}
+
+export function storageRuleLine(rule: StorageRule, { storages, workspace }: StorageList, caller: Caller | undefined): string {
+  return listedRuleLine(rule, storageRuleWords(rule, storages), workspace.kind, caller);
+}
+
+export const connectedStorageSchema = z.object({
+  guid: z.string(),
+  name: z.string().describe('The name a person gave it. manage_data_storage takes it, or the guid, as storage.'),
+  kind: z.string().describe('s3 (an S3 bucket) or sftp (an SFTP server).'),
+  state: z.enum(['ok', 'failing']).describe('failing: it takes no files now. That stops nothing at Wiro: its copies wait and are tried again for 7 days.'),
+  failingSince: z.string().optional(),
+  lastError: z.string().optional().describe('Why it takes no files.'),
+  waitingFiles: z.number().int().optional().describe('Files that wait for their copy.'),
+  givenUpFiles: z.number().int().optional().describe('Files Wiro stopped trying to copy. Try Again on the Data Storage page sends them.'),
+  fileError: z.string().optional().describe('Why the last file it refused could not be copied. While no file was given up, Wiro is still trying that one.'),
+}).loose();
+
+export function connectedStorageView(storage: ConnectedStorage): z.infer<typeof connectedStorageSchema> {
+  const failingSince = isoTime(storage.failingSince);
+  return {
+    guid: storage.guid,
+    name: storage.name,
+    kind: storage.kind,
+    state: storage.failing ? 'failing' : 'ok',
+    ...(failingSince ? { failingSince } : {}),
+    ...(storage.lastError ? { lastError: storage.lastError } : {}),
+    ...(storage.waiting > 0 ? { waitingFiles: storage.waiting } : {}),
+    ...(storage.givenUp > 0 ? { givenUpFiles: storage.givenUp } : {}),
+    ...(storage.fileError ? { fileError: storage.fileError } : {}),
+  };
+}
+
+/** "takes no files since December 30, 2026 at 10:00 UTC: The server refused the connection." */
+export function failingText({ failingSince, lastError }: ConnectedStorage): string {
+  return `takes no files ${failingSince ? `since ${utcText(failingSince)}` : 'now'}${lastError ? `: ${lastError}` : '.'}`;
+}
+
+function connectedStorageLine(storage: ConnectedStorage): string {
+  const kind = storage.kind === 's3' ? ', an S3 bucket' : storage.kind === 'sftp' ? ', an SFTP server' : '';
+  const files = (count: number, one: string, more: string) => (count > 0
+    ? [`${count.toLocaleString('en-US')} ${count === 1 ? `file ${one}` : `files ${more}`}`]
+    : []);
+  const counts = [...files(storage.waiting, 'waits for its copy', 'wait for their copy'), ...files(storage.givenUp, 'was given up', 'were given up')];
+  return `- ${quotedSpan(storage.name)}${kind} (guid ${quotedSpan(storage.guid)}): `
+    + `${storage.failing ? failingText(storage) : 'takes files.'}${counts.length > 0 ? ` ${counts.join(', and ')}.` : ''}`
+    + `${storage.fileError ? ` Last error: ${storage.fileError}` : ''}`;
+}
+
+/** Who connects a storage, for every text that could make somebody offer its key in the chat. */
+export function connectText(workspace?: LinkedWorkspace): string {
+  return `Only a person connects, changes, tries or disconnects a storage, at ${controlsPageUrl('data-storage', workspace)}. No tool `
+    + 'does, and none takes its access key, password or private key.';
+}
+
+/** The connected storages as a part of an answer. */
+export function connectedStorageLines({ storages, workspace }: StorageList): string[] {
+  return ['', `### Your Own Storages (${storages.length})`, '', ...(storages.length === 0
+    ? ['No storage is connected.']
+    : [
+      ...storages.map(connectedStorageLine),
+      '',
+      `${COPIES_ARE_YOURS} A storage that takes no files stops nothing at Wiro: its copies wait and are tried again for 7 days.`,
+    ]), connectText(workspace)];
 }

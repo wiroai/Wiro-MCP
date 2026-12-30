@@ -87,6 +87,7 @@ test('get_controls lists the PII Protection rules and says what they leave out',
     '/SpendLimit/List': { result: true, errors: [], limits: [], workspace: ADMIN, caller: CALLER },
     '/ModelAccess/List': { result: true, errors: [], rules: [], categories: [], workspace: ADMIN, caller: CALLER },
     '/DataRetention/List': list([]),
+    '/DataStorage/List': list([]),
     '/Organization/List': { result: true, errors: [], organizations: [] },
   };
   const { result, text, lines, data } = await call({ ...lists, '/PiiProtection/List': list([ACCOUNT, MCP_RULE]) }, {}, 'get_controls');
