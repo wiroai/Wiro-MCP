@@ -15,7 +15,7 @@ import { createMcpServer, parseToolsets, registerTools, TOOLSETS } from '../dist
 
 const BIN = fileURLToPath(new URL('../dist/index.js', import.meta.url));
 const VALID = 'Valid tool groups: models, workflows, agents, controls.';
-const CONTROLS_TOOLS = ['check_model_access', 'get_controls', 'manage_data_retention', 'manage_model_access', 'manage_pii_protection', 'manage_spend_limit'];
+const CONTROLS_TOOLS = ['check_model_access', 'get_controls', 'manage_data_retention', 'manage_data_storage', 'manage_model_access', 'manage_pii_protection', 'manage_spend_limit'];
 const ALWAYS = ['get_account', 'get_playbook', 'search_docs'];
 
 const fakeClient = () => ({

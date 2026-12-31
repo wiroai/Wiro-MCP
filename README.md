@@ -19,7 +19,7 @@ Official MCP server for Wiro AI: run image, video, audio and LLM models, build a
 - **Models**: search the Wiro AI model catalog, read a model's parameters and price, run it and wait for the result, upload input files and browse past tasks.
 - **Workflows**: build multi-step workflows that chain models, run them, resume failed runs, browse the public gallery, and design workflows together with the Workflow Agent.
 - **Agents**: talk to Studio, the creative agent that runs models for you, and deploy, configure, run and message your own agents built from templates or from scratch, with the outside services they work with connected as connectors.
-- **Controls**: see and change your workspace's own rules, always after a change summary you confirm: Spend Limits (what it spends), Model Access (which models it runs), Data Retention (how long it keeps what a run was given and made) and PII Protection (whose text model runs hide personal data from the model).
+- **Controls**: see and change your workspace's own rules, always after a change summary you confirm: Spend Limits (what it spends), Model Access (which models it runs), Data Retention (how long it keeps what a run was given and made), PII Protection (whose text model runs hide personal data from the model) and Data Storage (where its files are stored, and which storage of your own gets a copy).
 
 Playbooks explain each job step by step, so the assistant knows the order of calls, what costs money and what needs your approval. The hosted server at `https://mcp.wiro.ai/v1` serves the same tools with nothing to install.
 
@@ -427,7 +427,8 @@ too, also from Uploaded Files, with the last run that used them. The run itself 
 model, time, status and price, and so do uploaded files that no run ever used, saved workflows
 and their files, training runs and the models they made, and what you published. Every rule
 that applies to a run counts, and the shortest time wins. A model's provider keeps its own copy
-by its own rules.
+by its own rules. Data Retention deletes files from Wiro's servers and CDN. A copy in a storage
+of your own stays there until you delete it.
 
 Chats with agents, Studio and the Workflow Agent go by these rules too: each message by its own
 age, with everything before it in the chat, the runs the agent started for it, the files in it
@@ -446,14 +447,32 @@ pictures, video or sound, gets its prompt as it was written. A rule does not cov
 Studio, the Workflow Agent or workflows; a deployed agent has a PII Protection setting of its
 own.
 
+A Data Storage rule says where Wiro stores the files of the whole wallet, one team member, one
+API key, one way in or one agent: on the Wiro CDN (Paris, France), where files are without a
+rule, or in Istanbul (Türkiye). It can also name a storage of your own, an S3 bucket or an SFTP
+server, that gets a copy of every file or only of the files that are made. Every rule that
+covers a file counts: Istanbul wins over Paris, and every storage that a rule names gets its
+copy. A rule counts for files stored from then on, and files that are there already keep their
+place and their links. Links to files in Istanbul begin with `https://api.wiro.ai` instead of
+`https://cdn1.wiro.ai`, so a program that allows only cdn1.wiro.ai has to allow the other one
+too. The rule says where files are stored: a run is still processed where its model runs.
+
+You connect, change, try and disconnect a storage of your own at
+[wiro.ai/panel/controls/data-storage](https://wiro.ai/panel/controls/data-storage). No tool
+does, and none takes an access key, a password or a private key, so never paste one into a chat.
+A storage that takes no files stops nothing: its copies wait and are tried again for 7 days, and
+`get_controls` says since when and why. The copies are yours. Wiro never deletes them, also when
+Data Retention deletes the file at Wiro.
+
 | Tool | Description |
 |------|-------------|
-| `get_controls` | Show the workspace's spend limits with what each used, what running work holds, what is left and when it resets (UTC), its Model Access, Data Retention and PII Protection rules in plain words, who changed each limit and rule last, which of them cover this connection's own runs, a team's departments with their people, and this month's or today's spending by way in, member, API key and agent |
+| `get_controls` | Show the workspace's spend limits with what each used, what running work holds, what is left and when it resets (UTC), its Model Access, Data Retention, PII Protection and Data Storage rules in plain words, the connected storages with their state, who changed each limit and rule last, which of them cover this connection's own runs, a team's departments with their people, and this month's or today's spending by way in, member, API key and agent |
 | `check_model_access` | Check how the rules decide one model for one run, rule by rule, and get the change summary that would allow it; nothing runs |
 | `manage_spend_limit` | Set, raise, lower or remove a monthly or daily spend limit, or change only its alert, and make, change or delete a team's department with the monthly budget its people share, after your confirmation |
 | `manage_model_access` | Update, replace or remove a Model Access rule, after your confirmation |
 | `manage_data_retention` | Set or remove a Data Retention rule, after your confirmation: the summary says what goes, what stays and how many earlier runs the rule covers |
 | `manage_pii_protection` | Set, change or remove a PII Protection rule and its level, after your confirmation |
+| `manage_data_storage` | Show the Data Storage rules and the connected storages, and set or remove a rule, after your confirmation: where files are stored, and which storage of your own gets a copy of what |
 
 Only the account owner, a team admin or the organization's owner can change them; other
 team members can read them. Calls act as the person who created the connected project, so
@@ -696,7 +715,7 @@ Agent chain:
 `list_agent_templates → get_agent_template → deploy_agent → list_agent_connectors → connect_agent_connector / set_agent_credentials / bind_agent_project → control_agent → send_agent_message`
 
 Controls chain:
-`get_controls → manage_spend_limit, manage_model_access, manage_data_retention or manage_pii_protection (change summary) → its nextAction, with confirm: true`
+`get_controls → manage_spend_limit, manage_model_access, manage_data_retention, manage_pii_protection or manage_data_storage (change summary) → its nextAction, with confirm: true`
 
 ## Hosted MCP Server
 

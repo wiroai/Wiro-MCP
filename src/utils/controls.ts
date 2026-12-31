@@ -5,6 +5,7 @@ import {
   ApiResultError,
   asString,
   DATA_RETENTION_URL,
+  DATA_STORAGE_URL,
   errorText,
   isOutcomeUnknown,
   isPlainObject,
@@ -30,13 +31,13 @@ import { canonicalStringify } from './workflow-artifacts.js';
 
 // Controls: a workspace's Spend Limits (caps on what it spends in a month or a
 // day), Model Access rules (which models it may run), Data Retention rules (how
-// long its runs keep their content) and PII Protection rules (whose text model
-// runs always hide personal data). The controls tools share what is here:
-// reading Wiro's lists, naming a limit's or a rule's target, putting a rule in
-// plain words, and turning a refused or failed change into a sentence that says
-// what happened. The last two kinds' own values and words are in value-rules.ts.
-// Every field shown is rebuilt from an allowlist, and names people wrote stay in
-// code spans.
+// long its runs keep their content), PII Protection rules (whose text model runs
+// always hide personal data) and Data Storage rules (where its files are stored).
+// The controls tools share what is here: reading Wiro's lists, naming a limit's
+// or a rule's target, putting a rule in plain words, and turning a refused or
+// failed change into a sentence that says what happened. The last three kinds'
+// own values and words are in value-rules.ts. Every field shown is rebuilt from
+// an allowlist, and names people wrote stay in code spans.
 
 /** What a rule can cover. A spend limit covers these, and a department. */
 export const CONTROL_SCOPES = ['account', 'member', 'project', 'surface', 'agent'] as const;
@@ -134,12 +135,12 @@ function isAccess(value: unknown): value is Access {
   return value === 'allow' || value === 'block';
 }
 
-function textValue(value: unknown, max = TEXT_MAX): string | undefined {
+export function textValue(value: unknown, max = TEXT_MAX): string | undefined {
   const text = asString(value);
   return text?.trim() ? truncate(oneLine(text), max) : undefined;
 }
 
-function unixValue(value: unknown): number | undefined {
+export function unixValue(value: unknown): number | undefined {
   const seconds = toNumber(value);
   return seconds !== null && seconds > 0 ? Math.trunc(seconds) : undefined;
 }
@@ -929,7 +930,7 @@ export interface RuleList extends RulesOf<RuleRow> {
 
 type ListBody = ApiEnvelope & { workspace?: unknown; caller?: unknown };
 
-function rowsOf(value: unknown): Array<Record<string, unknown>> {
+export function rowsOf(value: unknown): Array<Record<string, unknown>> {
   return Array.isArray(value) ? value.filter(isPlainObject) : [];
 }
 
@@ -1250,7 +1251,7 @@ export async function resolveTarget(
 
 // ------------------------------------------------------------------- errors
 
-export type ControlsPage = 'spend-limits' | 'model-access' | 'data-retention' | 'pii-protection';
+export type ControlsPage = 'spend-limits' | 'model-access' | 'data-retention' | 'pii-protection' | 'data-storage';
 
 /** The Controls pages of the Wiro dashboard: what each is called, and its address. */
 export const CONTROLS_PAGES: Record<ControlsPage, { name: string; url: string }> = {
@@ -1258,6 +1259,7 @@ export const CONTROLS_PAGES: Record<ControlsPage, { name: string; url: string }>
   'model-access': { name: 'Model Access', url: MODEL_ACCESS_URL },
   'data-retention': { name: 'Data Retention', url: DATA_RETENTION_URL },
   'pii-protection': { name: 'PII Protection', url: PII_PROTECTION_URL },
+  'data-storage': { name: 'Data Storage', url: DATA_STORAGE_URL },
 };
 
 /** The workspace a Controls link opens in, where it is known. */

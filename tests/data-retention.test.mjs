@@ -132,6 +132,7 @@ const LISTS = {
   '/SpendLimit/List': { result: true, errors: [], limits: [], workspace: ADMIN, caller: CALLER },
   '/ModelAccess/List': { result: true, errors: [], rules: [], categories: [], workspace: ADMIN, caller: CALLER },
   '/PiiProtection/List': { result: true, errors: [], rules: [], workspace: ADMIN, caller: CALLER },
+  '/DataStorage/List': { result: true, errors: [], rules: [], storages: [], workspace: ADMIN, caller: CALLER },
   '/Organization/List': ORGS,
 };
 
@@ -148,17 +149,17 @@ test('get_controls lists the Data Retention rules in plain words, with what they
   }, {}, 'get_controls');
   assert.notEqual(result.isError, true, text);
   for (const line of [
-    '**Changes:** this connection can change these Spend Limits, Model Access, Data Retention and PII Protection rules, with manage_spend_limit, manage_model_access, manage_data_retention and manage_pii_protection. Every change shows a summary first and waits for the user\'s yes.',
+    '**Changes:** this connection can change these Spend Limits, Model Access, Data Retention, PII Protection and Data Storage rules, with manage_spend_limit, manage_model_access, manage_data_retention, manage_pii_protection and manage_data_storage. Every change shows a summary first and waits for the user\'s yes.',
     '### Data Retention rules (5)',
     '- Rule for the whole team: content is deleted 7 days after a run ends; chats with agents, Studio and the Workflow Agent after 7 days; agents\' activity logs after 7 days; the team\'s records in Wiro\'s apps after 7 days (rule_guid `d-acc`)',
     '- Rule for the API key of project `Production` (id `48211`), the key this connection uses: content is deleted 5 minutes after a run ends; the key\'s chats with agents, Studio and the Workflow Agent after 1 day (rule_guid `d-key`)',
     `- Rule for agent \`Sales Bot\` (guid \`${AGENT}\`): content is deleted 1 day after a run ends (the rule says right away, and agents, Studio and the Workflow Agent keep theirs at least 1 day); the agent's chats after 1 day; the agent's activity log after 1 day (rule_guid \`d-bot\`)`,
     `- Rule for team member \`Jane Doe\` (user id \`${JANE}\`), the person this connection acts as: content is deleted right away, about half a minute after a run ends; the member's chats with agents, Studio and the Workflow Agent after 1 day (rule_guid \`d-jane\`; last changed by \`Jane Doe\`, the person this connection acts as, on November 19, 2026 at 14:02 UTC)`,
     '- Rule for Wiro\'s apps (surface `apps`): content is deleted 30 days after a run ends; the team\'s records in Wiro\'s apps after 30 days (rule_guid `d-apps`)',
-    'Every rule that applies to a run counts, and the shortest time wins. Agents, Studio and the Workflow Agent keep their chats and the content of their runs at least 1 day. Deleted content cannot be brought back; the run itself stays.',
+    'Every rule that applies to a run counts, and the shortest time wins. Agents, Studio and the Workflow Agent keep their chats and the content of their runs at least 1 day. Deleted content cannot be brought back; the run itself stays. Data Retention deletes files from Wiro\'s servers and CDN. A copy in a storage of your own stays there until you delete it.',
     'No PII Protection rules: a run hides personal data only when its own request asks for it.',
   ]) assert.ok(lines.includes(line), `missing line: ${line}\n\n${text}`);
-  assert.match(text, new RegExp(`^Dashboard: .*, ${PAGE.replace(/[?.]/g, '\\$&')} and https://wiro\\.ai/panel/controls/pii-protection\\?workspace=${TEAM}$`, 'm'));
+  assert.match(text, new RegExp(`^Dashboard: .*, ${PAGE.replace(/[?.]/g, '\\$&')}, https://wiro\\.ai/panel/controls/pii-protection\\?workspace=${TEAM} and https://wiro\\.ai/panel/controls/data-storage\\?workspace=${TEAM}$`, 'm'));
   assert.deepEqual(data.dataRetentionRules[1], {
     guid: 'd-key', scope: 'project', target: '48211', targetName: 'Production', thisConnection: true, updatedAt: 100,
     keepSeconds: 300, summary: 'content is deleted 5 minutes after a run ends; the key\'s chats with agents, Studio and the Workflow Agent after 1 day',
@@ -175,7 +176,7 @@ test('get_controls leaves out a kind Wiro cannot give, says so in one line, and 
   assert.ok(older.lines.includes('The Data Retention rules cannot be shown right now.'), older.text);
   assert.ok(older.lines.includes('### PII Protection rules (0)'));
   assert.doesNotMatch(older.text, /manage_data_retention|controls\/data-retention/);
-  assert.match(older.text, /rules, with manage_spend_limit, manage_model_access and manage_pii_protection\./);
+  assert.match(older.text, /rules, with manage_spend_limit, manage_model_access, manage_pii_protection and manage_data_storage\./);
   assert.equal(older.data.dataRetentionRules, undefined);
   assert.equal(older.data.dataRetentionUrl, undefined);
   assert.equal(older.data.dataRetentionError, 'The Data Retention rules cannot be shown right now.');
@@ -193,7 +194,7 @@ test('get_controls leaves out a kind Wiro cannot give, says so in one line, and 
   assert.ok(alone.lines.includes('**Workspace:** team `Acme` (`Acme Inc`); this connection acts as a team admin'), alone.text);
   assert.equal(alone.data.workspace.canManage, true);
 
-  const nothing = await call({ ...LISTS, '/SpendLimit/List': down, '/ModelAccess/List': down, '/DataRetention/List': down, '/PiiProtection/List': down }, {}, 'get_controls');
+  const nothing = await call({ ...LISTS, '/SpendLimit/List': down, '/ModelAccess/List': down, '/DataRetention/List': down, '/PiiProtection/List': down, '/DataStorage/List': down }, {}, 'get_controls');
   assert.equal(nothing.result.isError, true);
   assert.match(nothing.text, /^## Error\n\nThe controls could not be read: /);
 });
@@ -219,6 +220,7 @@ test('a set shows whose runs, the time in words, the rule it replaces and the ea
     '- Runs that already ended and still wait for their time follow the longer time too.',
     '- The steps of a workflow go together, counted from the end of the whole run.',
     '- Every rule that applies to a run counts, and the shortest time wins.',
+    '- Data Retention deletes files from Wiro\'s servers and CDN. A copy in a storage of your own stays there until you delete it.',
     '- A model\'s provider, such as OpenAI or Google, keeps its own copy by its own rules.',
     '- It covers runs through this connection too.',
     'Nothing has changed yet. Show this to the user and wait for a clear yes.',

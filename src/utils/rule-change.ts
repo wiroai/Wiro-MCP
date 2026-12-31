@@ -37,9 +37,10 @@ import {
 import { keyAccessRefusal, type KeyAccess } from './key-access.js';
 import { jsonSpan, quotedSpan } from './quoted-text.js';
 
-// Changing one Controls rule, for manage_model_access, manage_data_retention and manage_pii_protection. What a change of
-// every kind does alike is here: the answer to a connection that may not change rules, finding the rule a call names,
-// the change summary that comes before a write, and the removal. A tool brings the words of its kind.
+// Changing one Controls rule, for manage_model_access, manage_data_retention, manage_pii_protection and
+// manage_data_storage. What a change of every kind does alike is here: the answer to a connection that may not change
+// rules, finding the rule a call names, the change summary that comes before a write, and the removal. A tool brings the
+// words of its kind.
 
 export type RuleKind = Exclude<ControlsPage, 'spend-limits'>;
 
@@ -48,6 +49,7 @@ const KINDS: Record<RuleKind, { tool: string; route: string }> = {
   'model-access': { tool: 'manage_model_access', route: '/ModelAccess' },
   'data-retention': { tool: 'manage_data_retention', route: '/DataRetention' },
   'pii-protection': { tool: 'manage_pii_protection', route: '/PiiProtection' },
+  'data-storage': { tool: 'manage_data_storage', route: '/DataStorage' },
 };
 
 export const SET_UNKNOWN = 'The outcome is not known: the rule may or may not have changed. get_controls shows the rule as it '

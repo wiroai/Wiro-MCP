@@ -11,7 +11,7 @@ import { createMcpServer, parseToolsets, SERVER_INSTRUCTIONS, TOOLSETS } from '.
 // change summary from Wiro's Preview route first, and change something only when
 // the call repeats that summary's nextAction with confirm: true and the version
 // the user saw. Members of a team, and an older Wiro API, change nothing.
-// data-retention.test.mjs and pii-rules.test.mjs have the other two kinds of rules.
+// data-retention.test.mjs, pii-rules.test.mjs and data-storage.test.mjs have the other kinds of rules.
 
 const textOf = result => result.content.filter(block => block.type === 'text').map(block => block.text).join('\n');
 const linesOf = result => textOf(result).split('\n');
@@ -83,8 +83,8 @@ const NOT_FOUND_ROUTE = () => {
   throw new WiroApiError(404, JSON.stringify({ result: false, errors: [{ code: 0, message: 'Parsing url error.' }] }));
 };
 
-// The Wiro API of these tests is from before Data Retention and PII Protection rules.
-const OLDER_ROUTES = { '/DataRetention/List': NOT_FOUND_ROUTE, '/PiiProtection/List': NOT_FOUND_ROUTE };
+// The Wiro API of these tests is from before Data Retention, PII Protection and Data Storage rules.
+const OLDER_ROUTES = { '/DataRetention/List': NOT_FOUND_ROUTE, '/PiiProtection/List': NOT_FOUND_ROUTE, '/DataStorage/List': NOT_FOUND_ROUTE };
 
 function fakeClient(routes) {
   const calls = [];
@@ -205,7 +205,7 @@ test('get_controls shows each limit with what is left, each rule in plain words,
       '- Rule for the whole team: Every model except Video Generation; `bytedance/seedance-v2-5-flash` allowed by name (rule_guid `r-acc`)',
       '- Rule for the API key of project `Production` (id `48211`), the key this connection uses: Only Image Generation and `openai/gpt-6-2-astra`, except model 202, no longer on Wiro (rule_guid `r-key`)',
       `Dashboard: ${SPEND_LIMITS_PAGE} and ${MODEL_ACCESS_PAGE}`,
-      'The Data Retention and PII Protection rules cannot be shown right now.',
+      'The Data Retention, PII Protection and Data Storage rules cannot be shown right now.',
     ]) assert.ok(lines.includes(line), `missing line: ${line}\n\n${textOf(result)}`);
 
     const data = result.structuredContent;
@@ -234,7 +234,7 @@ test('get_controls shows each limit with what is left, each rule in plain words,
     // This server names itself to Wiro, so a local install counts as mcp.
     assert.match(data.surfaces.find(entry => entry.surface === 'mcp').description, /and this server when you run it yourself/);
     assert.deepEqual(data.dashboard, { spendLimits: SPEND_LIMITS_PAGE, modelAccess: MODEL_ACCESS_PAGE });
-    assert.deepEqual(fake.paths().sort(), ['/DataRetention/List', '/ModelAccess/List', '/Organization/List', '/PiiProtection/List', '/SpendLimit/List']);
+    assert.deepEqual(fake.paths().sort(), ['/DataRetention/List', '/DataStorage/List', '/ModelAccess/List', '/Organization/List', '/PiiProtection/List', '/SpendLimit/List']);
 
     const { tools } = await client.listTools();
     const tool = tools.find(candidate => candidate.name === 'get_controls');
@@ -1508,11 +1508,11 @@ test('the controls group is on by default, loads on its own, and the admin-style
   const controlsOnly = fakeClient({});
   await withClient(controlsOnly, async client => {
     const names = (await client.listTools()).tools.map(tool => tool.name).sort();
-    assert.deepEqual(names, ['check_model_access', 'get_account', 'get_controls', 'get_playbook', 'manage_data_retention', 'manage_model_access', 'manage_pii_protection', 'manage_spend_limit', 'search_docs']);
+    assert.deepEqual(names, ['check_model_access', 'get_account', 'get_controls', 'get_playbook', 'manage_data_retention', 'manage_data_storage', 'manage_model_access', 'manage_pii_protection', 'manage_spend_limit', 'search_docs']);
   }, { toolsets: ['controls'] });
   await withClient(fakeClient({}), async client => {
     const names = (await client.listTools()).tools.map(tool => tool.name);
-    for (const name of ['get_controls', 'check_model_access', 'manage_spend_limit', 'manage_model_access', 'manage_data_retention', 'manage_pii_protection']) assert.equal(names.includes(name), false, name);
+    for (const name of ['get_controls', 'check_model_access', 'manage_spend_limit', 'manage_model_access', 'manage_data_retention', 'manage_pii_protection', 'manage_data_storage']) assert.equal(names.includes(name), false, name);
   }, { toolsets: ['models', 'workflows', 'agents'] });
 });
 
@@ -1520,7 +1520,7 @@ test('the instructions stay under 4,000 characters and name the controls tools a
   assert.ok(SERVER_INSTRUCTIONS.length < 4000, `the instructions are ${SERVER_INSTRUCTIONS.length} characters`);
   assert.ok(SERVER_INSTRUCTIONS.split('\n').length <= 25);
   const summaries = SERVER_INSTRUCTIONS.split('\n').find(line => line.startsWith('- Change summaries come first'));
-  assert.match(summaries, /bind_agent_project, manage_spend_limit, manage_model_access, manage_data_retention, manage_pii_protection, manage_agent_custom_skill/);
+  assert.match(summaries, /bind_agent_project, manage_spend_limit, manage_model_access, manage_data_retention, manage_pii_protection, manage_data_storage, manage_agent_custom_skill/);
   assert.match(SERVER_INSTRUCTIONS, /Playbook topics: [^\n]*, billing, controls\./);
   assert.ok(PLAYBOOK_TOPICS.includes('controls'));
 });
@@ -1565,11 +1565,14 @@ test('the controls playbook teaches the rules, the roles, the surfaces and the r
     'Delete the content of runs after a set time:',
     'Keep content longer again:',
     'Hide personal data from the models:',
+    'Store files in Istanbul:',
+    'Copy files to a storage of the user\'s own:',
+    'Find why copies do not arrive:',
   ]) assert.ok(text.split('\n').includes(recipe), recipe);
   // Every recipe that changes a limit or a rule shows the summary, waits for a yes, confirms, and says what to tell the user.
   const recipes = text.slice(text.indexOf('## Recipes'), text.indexOf('## What to tell the user')).split('\n\n').slice(1);
-  const changing = recipes.filter(recipe => /`manage_(spend_limit|model_access|data_retention|pii_protection)`/.test(recipe));
-  assert.ok(changing.length >= 12, `${changing.length} recipes change something`);
+  const changing = recipes.filter(recipe => /`manage_(spend_limit|model_access|data_retention|pii_protection|data_storage)`/.test(recipe) && !recipe.startsWith('Find '));
+  assert.ok(changing.length >= 14, `${changing.length} recipes change something`);
   for (const recipe of changing) {
     const title = recipe.split('\n')[0];
     assert.match(recipe, /wait for a yes, then confirm|get one yes for that list, then confirm each one/i, title);

@@ -64,6 +64,7 @@ import { registerGetControls } from './get-controls.js';
 import { registerCheckModelAccess } from './check-model-access.js';
 import { registerManageSpendLimit } from './manage-spend-limit.js';
 import { registerManageDataRetention } from './manage-data-retention.js';
+import { registerManageDataStorage } from './manage-data-storage.js';
 import { registerManageModelAccess } from './manage-model-access.js';
 import { registerManagePiiProtection } from './manage-pii-protection.js';
 
@@ -213,8 +214,8 @@ export function registerTools(
     registerBindAgentProject(server, client);
   }
 
-  // Spend Limits, Model Access, Data Retention and PII Protection of the connected workspace. A group of its own, so a
-  // server that loads only some groups leaves out tools that change the connected workspace's own controls.
+  // Spend Limits, Model Access, Data Retention, PII Protection and Data Storage of the connected workspace. A group of
+  // its own, so a server that loads only some groups leaves out tools that change the connected workspace's own controls.
   if (enabled.has('controls')) {
     registerGetControls(server, client);
     registerCheckModelAccess(server, client);
@@ -222,6 +223,7 @@ export function registerTools(
     registerManageModelAccess(server, client);
     registerManageDataRetention(server, client);
     registerManagePiiProtection(server, client);
+    registerManageDataStorage(server, client);
   }
 }
 
@@ -289,4 +291,5 @@ export {
   registerManageModelAccess,
   registerManageDataRetention,
   registerManagePiiProtection,
+  registerManageDataStorage,
 };

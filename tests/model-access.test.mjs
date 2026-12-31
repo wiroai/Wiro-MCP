@@ -401,7 +401,7 @@ test('get_account says a Model Access rule can block a model', async () => {
     assert.notEqual(result.isError, true, textOf(result));
     const lines = textOf(result).split('\n');
     assert.ok(lines.includes('A used-up spend limit refuses new work (error code 93) even when the wallet has money, '
-      + 'and a Model Access rule can block a model (error code 92). A Data Retention rule can delete the content of a run some time after it ends, and a PII Protection rule can hide personal data from text models.'), textOf(result));
+      + 'and a Model Access rule can block a model (error code 92). A Data Retention rule can delete the content of a run some time after it ends, a PII Protection rule can hide personal data from text models, and a Data Storage rule can store files in Istanbul or copy them to a storage of your own.'), textOf(result));
     assert.doesNotMatch(textOf(result), /team's model rules/);
   });
 });

@@ -20,7 +20,7 @@ const ARGUMENT_ALIASES: Record<string, string[]> = {
   workflowtoken: ['token', 'runtoken', 'run'],
   breakpoint_node_id: ['breakpoint', 'breakpointnode', 'stopafter'],
   project_id: ['project', 'id'],
-  // Controls: Spend Limits, Model Access, Data Retention and PII Protection.
+  // Controls: Spend Limits, Model Access, Data Retention, PII Protection and Data Storage.
   amount_usd: ['amount', 'usd', 'cap', 'limit', 'spendlimit', 'limitusd', 'max', 'maxusd', 'budget'],
   alert_percent: ['alert', 'alertpct', 'alertpercentage', 'threshold', 'alertthreshold', 'alertat'],
   member: ['email', 'useruuid', 'user', 'uuid', 'userid', 'memberid', 'memberemail', 'memberuuid'],
@@ -39,6 +39,9 @@ const ARGUMENT_ALIASES: Record<string, string[]> = {
   models: ['model', 'modellist'],
   keep_seconds: ['seconds', 'keep', 'keepfor', 'keepdays', 'retention', 'retentionseconds', 'retentiondays', 'ttl', 'duration', 'time', 'days', 'hours', 'minutes', 'deleteafter'],
   earlier: ['earlierruns', 'past', 'pastruns', 'existing', 'existingruns', 'old', 'oldruns', 'includeearlier', 'retroactive'],
+  location: ['region', 'place', 'city', 'where', 'storedin'],
+  storage: ['storageguid', 'storageid', 'storagename', 'copyto', 'destination'],
+  copies: ['copy', 'copywhat', 'what', 'files'],
   updated_at: ['version'],
   summary_id: ['summaryid', 'digest', 'confirmdigest', 'summarydigest', 'changeid'],
   usage: ['spending', 'breakdown'],

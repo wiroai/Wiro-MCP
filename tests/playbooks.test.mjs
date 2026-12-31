@@ -29,6 +29,7 @@ const PLANNED_TOOLS = new Set([
   'set_agent_connector_accounts', 'disconnect_agent_connector', 'manage_agent_custom_skill', 'list_projects',
   'bind_agent_project', 'answer_agent_approval', 'get_agent_connector_permissions', 'set_agent_connector_permissions',
   'get_controls', 'check_model_access', 'manage_spend_limit', 'manage_model_access', 'manage_data_retention', 'manage_pii_protection',
+  'manage_data_storage',
 ]);
 
 // snake_case words in the guidance that are parameters, actions or LLM segment
@@ -108,8 +109,8 @@ test('every playbook topic has a titled guide of readable length', () => {
     assert.ok(markdown.startsWith('# '), `${topic} must start with a heading`);
     assert.ok(PLAYBOOK_TITLES[topic].length > 0, `${topic} has no title`);
     const lines = markdown.trimEnd().split('\n').length;
-    // The controls guide holds four kinds of rules, each with its recipes.
-    assert.ok(lines >= 50 && lines <= (topic === 'controls' ? 230 : 180), `${topic} has ${lines} lines`);
+    // The controls guide holds five kinds of rules, each with its recipes.
+    assert.ok(lines >= 50 && lines <= (topic === 'controls' ? 270 : 180), `${topic} has ${lines} lines`);
   }
 });
 
