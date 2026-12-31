@@ -23,6 +23,19 @@ export interface RemoteFile {
 export interface FetchPublicFileOptions {
   maxBytes?: number;
   timeoutMs?: number;
+  /** Refused in addition to the non-public addresses; see `WiroClientOptions.refusedAddresses`. */
+  refusedAddresses?: readonly string[] | undefined;
+}
+
+/** The list `isRefusedIp` checks. Throws a TypeError for an entry that is not an IP address. */
+export function addressList(addresses: readonly string[]): net.BlockList {
+  const list = new net.BlockList();
+  for (const address of addresses) {
+    const family = typeof address === 'string' ? net.isIP(address) : 0;
+    if (!family) throw new TypeError(`refusedAddresses holds ${JSON.stringify(address)}, which is not an IP address`);
+    list.addAddress(address, family === 6 ? 'ipv6' : 'ipv4');
+  }
+  return list;
 }
 
 function isDisallowedIpv4(ip: string): boolean {
@@ -57,24 +70,29 @@ export function isDisallowedIp(ip: string): boolean {
   return true;
 }
 
-/** Throws unless the URL is http(s) and, when its host is an IP literal, a public one. */
-export function assertPublicHttpUrl(url: URL): void {
+// The list answers for an IPv4 address in its IPv6 form (::ffff:a.b.c.d) too.
+function isRefusedIp(ip: string, refused: net.BlockList | undefined): boolean {
+  return isDisallowedIp(ip) || (refused?.check(ip, net.isIPv6(ip) ? 'ipv6' : 'ipv4') ?? false);
+}
+
+/** Throws unless the URL is http(s) and, when its host is an IP literal, a public one that is not on the list. */
+export function assertPublicHttpUrl(url: URL, refused?: net.BlockList): void {
   if (url.protocol !== 'http:' && url.protocol !== 'https:') {
     throw new Error(`Only http(s) URLs can be uploaded, got ${url.protocol}`);
   }
   const host = url.hostname.replace(/^\[|\]$/g, '');
-  if (!host || (net.isIP(host) && isDisallowedIp(host))) {
+  if (!host || (net.isIP(host) && isRefusedIp(host, refused))) {
     throw new Error(`URL host is not a public address: ${url.hostname}`);
   }
 }
 
-export const publicOnlyLookup: net.LookupFunction = (hostname, options, callback) => {
+const publicOnlyLookup = (refused?: net.BlockList): net.LookupFunction => (hostname, options, callback) => {
   dns.lookup(hostname, { ...options, all: true }, (err, addresses) => {
     if (err) {
       callback(err, '', 0);
       return;
     }
-    if (addresses.length === 0 || addresses.some((a) => isDisallowedIp(a.address))) {
+    if (addresses.length === 0 || addresses.some((a) => isRefusedIp(a.address, refused))) {
       callback(new Error(`URL host is not a public address: ${hostname}`), '', 0);
       return;
     }
@@ -92,12 +110,13 @@ export async function fetchPublicFile(
   options: FetchPublicFileOptions = {},
 ): Promise<RemoteFile> {
   const maxBytes = options.maxBytes ?? MAX_REMOTE_FILE_BYTES;
+  const refused = options.refusedAddresses?.length ? addressList(options.refusedAddresses) : undefined;
   const signal = AbortSignal.timeout(options.timeoutMs ?? DEFAULT_TIMEOUT_MS);
 
   let url = new URL(rawUrl);
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
-    assertPublicHttpUrl(url);
-    const response = await get(url, signal);
+    assertPublicHttpUrl(url, refused);
+    const response = await get(url, signal, refused);
     const status = response.statusCode ?? 0;
     const location = response.headers.location;
 
@@ -133,10 +152,10 @@ export async function fetchPublicFile(
   throw new Error(`Too many redirects while downloading ${rawUrl}`);
 }
 
-function get(url: URL, signal: AbortSignal): Promise<http.IncomingMessage> {
+function get(url: URL, signal: AbortSignal, refused?: net.BlockList): Promise<http.IncomingMessage> {
   const client = url.protocol === 'https:' ? https : http;
   return new Promise((resolve, reject) => {
-    const request = client.get(url, { lookup: publicOnlyLookup, signal }, resolve);
+    const request = client.get(url, { lookup: publicOnlyLookup(refused), signal }, resolve);
     request.on('error', reject);
   });
 }

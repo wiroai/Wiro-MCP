@@ -14,7 +14,7 @@ import type {
   Task,
 } from './types.js';
 import { TERMINAL_STATUSES } from './types.js';
-import { fetchPublicFile } from './utils/remote-file.js';
+import { addressList, fetchPublicFile } from './utils/remote-file.js';
 
 export type {
   ListTasksParams,
@@ -107,6 +107,11 @@ export interface WiroClientOptions {
   // error when the project needs signature auth and no API secret was given.
   // Say where your users enter the secret.
   missingSecretHint?: string;
+  /**
+   * IP addresses that no file is downloaded from, in addition to the non-public
+   * ones, which are always refused.
+   */
+  refusedAddresses?: readonly string[];
 }
 
 const MAX_PAGE_TEXT = 200;
@@ -286,6 +291,8 @@ export class WiroClient {
   private readonly requestHeaders?: RequestHeadersHook;
   private readonly missingSecretHint: string;
   public readonly authType: 'signature' | 'apikey-only';
+  /** The `refusedAddresses` option, for the tools that download a file themselves. */
+  public readonly refusedAddresses: readonly string[];
 
   constructor(
     apiKey: string,
@@ -302,6 +309,9 @@ export class WiroClient {
     if (options.requestHeaders !== undefined && typeof options.requestHeaders !== 'function') {
       throw new TypeError('requestHeaders must be a function');
     }
+    // A wrong entry fails here, not at the first download it should have stopped.
+    this.refusedAddresses = [...(options.refusedAddresses ?? [])];
+    addressList(this.refusedAddresses);
     this.apiKey = apiKey;
     this.apiSecret = apiSecret;
     this.baseUrl = baseUrl ?? DEFAULT_BASE_URL;
@@ -584,7 +594,10 @@ export class WiroClient {
   async uploadFile(fileUrl: string, fileName?: string): Promise<FileUploadResponse> {
     // Public http(s) hosts only; see utils/remote-file.ts. The upload endpoint
     // refuses files over 0.1 GiB, so a bigger one is not downloaded at all.
-    const remote = await fetchPublicFile(fileUrl, { maxBytes: MAX_UPLOAD_BYTES });
+    const remote = await fetchPublicFile(fileUrl, {
+      maxBytes: MAX_UPLOAD_BYTES,
+      refusedAddresses: this.refusedAddresses,
+    });
     const blob = new Blob([remote.data], remote.contentType ? { type: remote.contentType } : {});
     // blob.type is what the upload sends: lowercased, with any parameters.
     if (ARCHIVE_MEDIA_TYPES.has((blob.type.split(';')[0] ?? '').trim())) {

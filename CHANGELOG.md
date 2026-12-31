@@ -3,6 +3,17 @@
 Notable changes to `@wiro-ai/wiro-mcp`. Releases before 2.0.0 are described on the
 [GitHub Releases](https://github.com/wiroai/Wiro-MCP/releases) page.
 
+## 2.17.0 (2026-12-31)
+
+### Added
+
+- `WiroClient` takes `refusedAddresses`: IP addresses that no file is downloaded from, in addition to the non-public ones,
+  which are always refused. `upload_file`, the attachments of `send_agent_message` and the file fields of
+  `set_agent_credentials` follow it for the link, for every address its host name resolves to and for every redirect. An
+  entry that is not an IP address throws when the client is created.
+
+Nothing changes without the option, so nothing changes for a server you run with `npx` or Docker.
+
 ## 2.16.0 (2026-12-30)
 
 ### Added

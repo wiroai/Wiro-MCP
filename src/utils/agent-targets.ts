@@ -601,6 +601,7 @@ function attachmentContentType(name: string, header: string | undefined): string
 export async function downloadAttachments(
   target: AgentTarget,
   urls: string[],
+  refusedAddresses?: readonly string[],
 ): Promise<AttachmentFile[]> {
   if (urls.length > MAX_ATTACHMENTS) {
     throw new Error(`Send at most ${MAX_ATTACHMENTS} attachments per message.`);
@@ -609,7 +610,7 @@ export async function downloadAttachments(
   const files: AttachmentFile[] = [];
   let total = 0;
   for (const [index, url] of urls.entries()) {
-    const remote = await fetchPublicFile(url, { maxBytes });
+    const remote = await fetchPublicFile(url, { maxBytes, refusedAddresses });
     total += remote.data.length;
     if (total > ATTACHMENT_TOTAL_BYTES) {
       throw new Error('The attachments add up to more than 200 MB. Send fewer or smaller files.');

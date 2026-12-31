@@ -763,6 +763,14 @@ const client = new WiroClient(apiKey, apiSecret, undefined, {
 
 To send headers of your own with every API request, pass `requestHeaders`: a function that gets one object, `{ pathname, apiKey }`, for each request (`pathname` such as `/v1/Tool/List`) and returns a plain object of string values. The headers it returns are sent after the client's own. If they include `x-api-key`, `x-signature`, `x-nonce` or `Content-Type`, in any letter case, the request fails before it is sent.
 
+`uploadFile()`, `upload_file`, the attachments of `send_agent_message` and the file fields of `set_agent_credentials` download the file behind a link where your code runs, and only from public addresses. To refuse more addresses, list them in `refusedAddresses`. It takes single IPv4 and IPv6 addresses, no ranges and no host names, and counts for the link, for every address its host name resolves to and for every redirect:
+
+```typescript
+const client = new WiroClient(apiKey, apiSecret, undefined, {
+  refusedAddresses: ['203.0.113.7'],
+});
+```
+
 ### Exports
 
 | Export | Description |
