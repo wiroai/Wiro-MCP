@@ -305,7 +305,10 @@ export function registerSetAgentCredentials(server: McpServer, client: WiroClien
         // Files are fetched before anything is written, so a bad URL leaves the agent untouched.
         const downloads: Array<{ file: typeof prepared.files[number]; remote: RemoteFile; contentType: string }> = [];
         for (const file of prepared.files) {
-          const remote = await fetchPublicFile(file.url, { maxBytes: file.maxBytes });
+          const remote = await fetchPublicFile(file.url, {
+            maxBytes: file.maxBytes,
+            refusedAddresses: client.refusedAddresses,
+          });
           const contentType = (remote.contentType ?? '').split(';')[0]?.trim().toLowerCase() ?? '';
           if (file.fileTypes.length > 0 && !file.fileTypes.includes(contentType)) {
             return errorResult(new Error(`Nothing was saved: ${file.label} must be one of ${file.fileTypes.join(', ')}, but the file at ${file.url} is ${contentType || 'of an unknown type'}.`));

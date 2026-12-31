@@ -163,7 +163,7 @@ export function registerSendAgentMessage(server: McpServer, client: WiroClient, 
           ? await loadWorkflowAgentContext(client, workflow, extra.signal)
           : undefined;
         const files: AttachmentFile[] = attachment_urls?.length
-          ? await downloadAttachments(target, attachment_urls)
+          ? await downloadAttachments(target, attachment_urls, client.refusedAddresses)
           : [];
 
         const sentAt = Math.floor(Date.now() / 1000);
